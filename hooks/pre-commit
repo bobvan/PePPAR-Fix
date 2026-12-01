@@ -19,20 +19,40 @@ set -euo pipefail
 #
 # Coordinate patterns are deliberately context-gated (require a
 # config key or CLI flag nearby) so ordinary floats don't false-
-# positive.  Literal lab coordinates are also listed because the
-# cost of a false positive on those strings is effectively zero.
+# positive.
+#
+# ⚠ **Bare literals of real secrets do NOT belong in this file.**
+# They used to: one caster password and three UFO1 coordinate forms
+# were listed here as detection patterns, in a file tracked in a
+# PUBLIC repository, from 2026-03-29 until 2026-12-01.  A detection
+# pattern that *is* the secret publishes the secret, and the
+# self-exemption below meant this hook never scanned itself, so it
+# never caught its own.  The literals now live in the private lab
+# repo and are appended at run time; what is kept here is generic and
+# discloses nothing.
 PATTERNS=(
     'password\s*=\s*[A-Za-z0-9!@#$%^&*]{6,}'              # password = <real value>
-    'maHxyc'                                               # known NTRIP password
-    '--known-pos[= ]+["'"'"']?-?[0-9]+\.[0-9]{3,}'         # --known-pos 41.843...
-    'known_pos\s*=\s*["'"'"'][^"'"'"']*[0-9]+\.[0-9]{3,}'  # known_pos = "41.843,..."
-    '41\.843[0-9]'                                         # literal UFO1 latitude
-    '-88\.10[23][0-9]'                                     # literal UFO1 longitude
-    '201\.671'                                             # literal UFO1 altitude
+    '--known-pos[= ]+["'"'"']?-?[0-9]+\.[0-9]{3,}'         # --known-pos <lat>...
+    'known_pos\s*=\s*["'"'"'][^"'"'"']*[0-9]+\.[0-9]{3,}'  # known_pos = "<lat>,..."
 )
 
-# Files exempt from scanning (matched against path).  Templates and
-# this hook itself document the patterns they guard against.
+# Append the private literal list if it is readable.  Same seam as the
+# board-parameter overlay: the public tree carries the mechanism, the
+# private repo carries the values.  Absent file = generic patterns
+# only, which is correct for anyone outside this lab.
+SECRET_PATTERNS_FILE="${PEPPAR_SECRET_PATTERNS:-$HOME/timelab/secret-patterns.txt}"
+if [[ -r "$SECRET_PATTERNS_FILE" ]]; then
+    while IFS= read -r _line; do
+        [[ -z "$_line" || "$_line" =~ ^[[:space:]]*# ]] && continue
+        PATTERNS+=("$_line")
+    done < "$SECRET_PATTERNS_FILE"
+fi
+
+# Files exempt from scanning (matched against path).  Templates carry
+# CHANGEME placeholders.  This hook stays exempt, but that is now
+# harmless rather than load-bearing: it holds no literal secret for the
+# exemption to hide.  Keep it so — if you are tempted to add a literal
+# here, add it to the private pattern file instead.
 EXEMPT_FILES='^ntrip[^/]*\.conf\.example$|^hooks/pre-commit$|^\.git/hooks/pre-commit$'
 
 FOUND=0
