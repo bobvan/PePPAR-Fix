@@ -19,10 +19,18 @@ ntrip*.conf
 *.secrets
 
 # Antenna positions — never commit surveyed coords.  Authoritative
-# positions live in the (private) timelab repo at timelab/antPos.json;
-# runtime positions live in state/receivers/<uid>.json (covered
-# above).  This belt-and-suspenders entry catches antPos.json if it
-# ever ends up inside this tree by accident.
+# positions live in the (private) timelab repo (tracked there); runtime
+# positions live in state/receivers/<uid>.json (covered above).  These
+# belt-and-suspenders entries catch the database if it ever ends up
+# inside this tree by accident.
+#
+# antennas.json is the CURRENT name; antPos.json is kept for older
+# trees.  The rename had defeated this guard: lab hosts carry
+# timelab/antennas.json inside ~/peppar-fix, where it showed as
+# untracked-and-unignored, so a `git add -A` would have staged surveyed
+# coordinates into this public repo.  Measured on TimeHat and clkPoC3
+# 2026-12-01 (17043 bytes each, neither ignored).  Reported by bravo.
+antennas.json
 antPos.json
 *-pos.json
 
