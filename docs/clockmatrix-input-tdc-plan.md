@@ -21,7 +21,7 @@ native Timebeat hardware.
 Source: Renesas AN-1010 "ClockMatrix Time-to-Digital Converter (TDC)"
 (`/tmp/REN_CM-TDC_APN_20211109.pdf`, 2021-11-09) + our prior reverse
 engineering (`timebeat-otc-register-map.md`, `timebeat-integration-paths.md`,
-`timebeat-status-2026-04-06.md`, memory `project_8a34012_register_map`).
+the lab repo's board notes, memory `project_8a34012_register_map`).
 
 
 ## ⭐ COMBO-BUS SOFTWARE SERVO — the NO-WIRE path (REPRODUCED 2026-06-25)
