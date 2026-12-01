@@ -18,7 +18,7 @@ except ImportError:
 class ClockMatrixI2C:
     """Thread-safe I2C access to the Renesas 8A34002 ClockMatrix."""
 
-    def __init__(self, bus_num: int, addr: int = 0x58):
+    def __init__(self, bus_num: int, addr: int):
         if smbus2 is None:
             raise ImportError("smbus2 not installed: pip install smbus2")
         self._bus = smbus2.SMBus(bus_num)

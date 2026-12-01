@@ -41,7 +41,10 @@ Run on the host (needs I2C; stops timebeat for exclusive ClockMatrix access):
 
     sudo ~/peppar-fix/venv/bin/python \\
         ~/peppar-fix/scripts/clockmatrix_combo_gain_char.py \\
-        --uid otc-otcbob1 --bus 15 --addr 0x58 --dpll 3
+        --uid <do-uid> --bus <n> --addr <0x..> --dpll <n>
+
+Board values (bus, address, DPLL) are host-specific and are not defaults
+here; read them from the private board notes for the host.
 
 --dry-run measures + fits + validates but does not write the .toml.
 """
@@ -230,10 +233,12 @@ def main(argv=None) -> int:
     ap.add_argument("--uid", required=True,
                     help="DO uid (matches <uid>.toml; MAC/path uids sanitized)")
     ap.add_argument("--dos-dir", default=None, help="state/dos dir override")
-    ap.add_argument("--bus", type=int, default=15,
-                    help="I2C bus (default 15 = OTC; Mini = 16)")
-    ap.add_argument("--addr", type=lambda s: int(s, 0), default=0x58,
-                    help="ClockMatrix I2C address (default 0x58)")
+    ap.add_argument("--bus", type=int, required=True,
+                    help="I2C bus the ClockMatrix answers on (board-specific; "
+                         "no default by design)")
+    ap.add_argument("--addr", type=lambda s: int(s, 0), required=True,
+                    help="ClockMatrix I2C device address, e.g. 0x__ "
+                         "(host-specific; no default by design)")
     ap.add_argument("--dpll", type=int, default=3, choices=[0, 1, 2, 3],
                     help="DO DPLL (default 3 = otcBob1/ptBoat OCXO)")
     ap.add_argument("--naive-steps", default="-300,-200,-100,100,200,300",

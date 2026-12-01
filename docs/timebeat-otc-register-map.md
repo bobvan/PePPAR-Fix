@@ -10,7 +10,8 @@
 > detail and is kept in the private lab repo** (`timebeat-mini-wiring.md`), not
 > in this public repo — only the generic 8A34002 register layout and our
 > runtime access notes live here. The one access-relevant difference: the chip
-> answers on a different **mux channel** (i2c-15 on the OTC vs i2c-16 on the
+> answers on a different **mux channel** (board-specific; see the private
+> board notes, and the
 > Mini). Treat any unlabelled legacy host-specific wiring claim below as
 > suspect until re-verified on the specific board.
 
@@ -27,24 +28,27 @@ docs that assumed page-register addressing:
 
 ## I2C access method
 
-> **OTC (otcBob1) is behind a `pca954x` I2C mux** (verified 2026-06-23).
-> The mux sits at `1-0070` on the PCIe i2c-1; its 8 downstream channels are
-> the kernel virtual buses **i2c-15..i2c-22 = mux channels 0..7**. The
-> ClockMatrix (0x58) is on **channel 0 = i2c-15**. The kernel mux framework
-> auto-selects the channel when you open i2c-15, so no manual mux write is
-> needed — but the chip is NOT directly on i2c-1. (`smbus2.SMBus(15)` works.)
-> Access works with **timebeat stopped** — DPLL0/DPLL3 `MODE` read `0x00`
-> (PLL mode) which can look like a dead bus; validate against a register
-> known to be non-zero (e.g. DPLL1/DPLL2 `MODE = 0x20` synthesizer, or the
-> input monitors at 0xC044), not against MODE.
+> **OTC (otcBob1) is behind a `I2C mux` I2C mux** (verified 2026-06-23).
+> **I2C access is indirect and board-specific.**  The ClockMatrix is not on
+> the host's primary I2C bus: it sits behind a mux, on a channel that differs
+> between the two board variants, which means the chip's bus number is a
+> property of the board rather than of the chip.  Opening the mux's virtual
+> bus is enough — the kernel mux framework selects the channel, so no manual
+> mux write is needed.
 >
-> **⭐ OTC-vs-Mini runtime probe (confirmed 2026-06-25):** both boards are CM5
-> with the *identical* pca954x mux at `1-0070` and the same i2c-15..22 virtual
-> buses — BUT the ClockMatrix is wired to a **different mux channel**:
-> **OTC (otcBob1) = i2c-15 (mux ch0)**, **Mini (ptBoat) = i2c-16 (mux ch1)**
-> (both at addr 0x58). This is a PCB-wiring difference (hardware-rooted, stable),
-> so the cleanest runtime board-type probe is: **0x58 answers on i2c-15 ⇒ OTC,
-> on i2c-16 ⇒ Mini.** (No HAT EEPROM / device-tree field distinguishes them.)
+> Two consequences worth knowing without the specifics.  **Board type is
+> probeable at runtime** from which virtual bus answers, which is the only
+> reliable discriminator (no HAT EEPROM or device-tree field distinguishes
+> them).  And **access requires timebeat stopped**, where a freshly-stopped
+> chip can look like a dead bus because the DPLL `MODE` registers legitimately
+> read `0x00` in PLL mode — validate against a register known to be non-zero,
+> such as a synthesizer-mode `MODE` or the input monitors at `0xC044`, never
+> against `MODE` itself.
+>
+> The bus numbers, device address and per-channel assignments are in the
+> private board notes; the engine reads them through
+> `peppar_fix.board_params` rather than from this tree.
+>
 > The per-board CLK-input / DPLL / output wiring (which DPLL is the DO, where
 > the F9T PPS and OCXO land, the Output-TDC topology — and the fact that an
 > earlier "F9T on CLK5" claim for the Mini was wrong) is Timebeat design detail
@@ -54,8 +58,8 @@ docs that assumed page-register addressing:
 ```python
 import smbus2
 
-bus = smbus2.SMBus(bus_num)  # OTC otcBob1: 15 (= pca954x mux ch0); Mini ptBoat: 16
-addr = 0x58
+bus = smbus2.SMBus(bus_num)  # bus_num is board-specific (private notes)
+addr = 0x__   # host-specific; private board notes
 
 # Read: write 2-byte register address, then read
 msg_w = smbus2.i2c_msg.write(addr, [reg >> 8, reg & 0xFF])
@@ -370,7 +374,7 @@ conflation. The two boards are wired differently.
 
 | Aspect | otcBob1 (OTC SBC) | ptBoat (OTC Mini PT) |
 |--------|-------------------|----------------------|
-| I2C bus | 15 (= pca954x mux **ch0**) | **16 (= pca954x mux ch1)** — confirmed 2026-06-25; the clean OTC/Mini probe |
+| I2C bus | board-specific mux channel | **differs from the OTC** — confirmed 2026-06-25; this difference is the clean OTC/Mini probe.  Numbers in the private board notes |
 | F9T PPS input | **CLK2** (CLK5 dead) | **CLK5** (CLK2 = OCXO) |
 | Active inputs | 9 (CLK0,1,2,3,5,8,10,11,13) | 2 (CLK2,5) |
 | DPLL_0 | PLL, holdover, ref=CLK2 (2026-06-23) | PLL, freerun |

@@ -106,14 +106,18 @@ OCXO is the short-τ floor — DOFreqEst fuses, the combo actuator applies.
    "ClockMatrix_combo"` (host-local; gitignored).
 2. Measure the gain: `clockmatrix_combo_gain_char.py` writes
    `[steering].combo_gain` (otcBob1: 0.978, R²=0.9996, 2026-06-25).
-3. Profile (`config/otcbob1.toml`): `clockmatrix_bus = 15`,
-   `clockmatrix_addr = "0x58"`, `clockmatrix_dpll_actuator = 3`,
-   `do_label = "<uid>"`.  (Deliberately not committed until lab-validated —
-   adding `clockmatrix_bus` switches the host from PHC to combo discipline.)
+3. Profile (`config/<host>.toml`): `do_label = "<uid>"`.  The board values
+   (bus, address, DPLL and CLK assignments) come from the private plugin
+   package keyed on the profile name — see `peppar_fix.board_params`.
+   Resolving a bus is what switches the host from PHC to combo discipline,
+   so a host without the private package stays on PHC.
 4. Stop timebeat before the run (see handoff below).
 
-**Runtime board probe (still TODO):** 0x58 on **i2c-15 ⇒ OTC** / **i2c-1≡i2c-16
-⇒ Mini** (verified 2026-06-25: ptBoat answers on BOTH i2c-1 and i2c-16 — same
+**Runtime board probe (still TODO):** the two variants put the chip on
+different mux channels, so which virtual bus answers identifies the board —
+the only reliable discriminator, since no EEPROM or device-tree field does.
+The channel numbers are in the private board notes.  (Verified 2026-06-25;
+note one variant answers on two buses because it is the
 chip, mux alias; use i2c-1).  Auto-detect bus + F9T-CLK (2 OTC / 5 Mini) so the
 profile needn't hard-code it.
 

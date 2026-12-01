@@ -82,11 +82,13 @@ cd ~/peppar-fix && git status && git fetch && \
    `<uid>` for `--do-label`.
 3. **combo_gain measured**: `[steering].combo_gain` present (otcBob1: 0.978,
    R²=0.9996, 2026-06-25).  If absent → run
-   `clockmatrix_combo_gain_char.py --uid <uid> --bus 15 --addr 0x58 --dpll 3`
-   first (attended; it manages timebeat itself).
-4. **Profile** `config/otcbob1.toml` (NOT committed by default — add for the
-   run): `clockmatrix_bus = 15`, `clockmatrix_addr = "0x58"`,
-   `clockmatrix_dpll_actuator = 3`, `do_label = "<uid>"`.
+   `clockmatrix_combo_gain_char.py --uid <uid> --bus <n> --addr <0x..> --dpll <n>`
+   first (attended; it manages timebeat itself).  The bus, address and DPLL
+   are board-specific — read them from the private board notes for the host.
+4. **Profile** `config/<host>.toml`: set `do_label = "<uid>"`.  The board
+   values are supplied by the private plugin package keyed on the profile
+   name, so they are not written into the public config — see
+   `peppar_fix.board_params`.
 5. **PiPuss TICC#4**: confirm chA (GNSSDO+) and chB (otcBob1 PPS OUT) are wired
    and the TICC is live (`ssh PiPuss.local` — note PiPuss is `.local`-only and
    mDNS-flaky; retry).  Verify both channels report before steering anything.
@@ -123,7 +125,7 @@ ssh otcBob1 'cd ~/peppar-fix && sudo venv/bin/python -u scripts/peppar-fix \
   **ClockMatrixComboActuator** (combo_gain=0.978), points the phase observer at
   **DPLL3** read-only, and feeds PHASE_STATUS into **DOFreqEst Arm 7** alongside
   the PPP carrier arm.  Watch the startup log for:
-  `Using ClockMatrix COMBO actuator: bus=15 dpll=3 combo_gain=0.9777 (one-DPLL …)`
+  `Using ClockMatrix COMBO actuator: bus=<n> dpll=<n> combo_gain=0.9777 (one-DPLL …)`
   and `ClockMatrix combo: reading PHASE_STATUS on DPLL_3 (read-only …)`.
 - **--no-cm-phase** runs the PPP-only A/B (does the on-chip observer help?) —
   optional third arm.
@@ -233,7 +235,8 @@ to gt.
 
 ## 9. Quick gotcha index
 
-- otcBob1 ClockMatrix: **i2c-15** (behind a pca954x mux), addr 0x58, **DPLL3** =
+- otcBob1 ClockMatrix: behind an I2C mux (bus/address in the private board
+  notes), **DPLL3** =
   the DO (NOT the i226 25 MHz = a separate synth DPLL — safe to steer).
 - The combo actuator owns DPLL3's config (PLL/auto + BW≈0 + SLAVE0=0x28); the
   phase observer reads PHASE_STATUS (0xC130) **read-only** — never `setup()` it

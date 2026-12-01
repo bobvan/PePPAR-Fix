@@ -136,10 +136,9 @@ perout_channel = 0
 # and points the phase observer at the actuator DPLL automatically.
 # Requires timebeat stopped (manual by design) + the DO registered
 # ClockMatrix_combo.  Board-level notes live in the lab repo.
-clockmatrix_bus = 15
-clockmatrix_addr = "0x58"
-clockmatrix_dpll_actuator = 3
-clockmatrix_pps_clk = 2
+# Board values (I2C bus/address, DPLL and CLK assignments) are supplied by
+# the private plugin package, keyed by this profile name.  Deliberately not
+# shipped here; see peppar_fix.board_params.
 # Servo tuning — OCXO has lower noise, can use tighter gains
 track_kp = 0.03
 track_ki = 0.001
@@ -175,10 +174,9 @@ perout_channel = 0
 # (manual by design; timebeat also re-applies its own cached receiver fixed
 # position on start, so a fixed ARP only holds with timebeat off) + the DO
 # registered ClockMatrix_combo.  Board-level notes live in the lab repo.
-clockmatrix_bus = 16
-clockmatrix_addr = "0x58"
-clockmatrix_dpll_actuator = 3
-clockmatrix_pps_clk = 2
+# Board values (I2C bus/address, DPLL and CLK assignments) are supplied by
+# the private plugin package, keyed by this profile name.  Deliberately not
+# shipped here; see peppar_fix.board_params.
 # Servo tuning — mirror otcBob1 (same OCXO class).
 track_kp = 0.03
 track_ki = 0.001

@@ -1128,18 +1128,24 @@ def apply_ptp_profile(args):
         args.measurement_rate_ms = profile.get("measurement_rate_ms", None)
     if getattr(args, 'sfrbx_rate', None) is None:
         args.sfrbx_rate = profile.get("sfrbx_rate", None)
-    # ClockMatrix I2C actuator (optional — only on OTC hardware)
+    # ClockMatrix I2C actuator (optional — only on clock-generator hardware).
+    # Board values are vendor design detail and come from the private plugin
+    # package, with the public profile as fallback for third-party boards.
+    # No defaults here: see peppar_fix.board_params for why.
     if getattr(args, 'clockmatrix_bus', None) is None:
-        cm_bus = profile.get("clockmatrix_bus")
-        if cm_bus is not None:
-            args.clockmatrix_bus = cm_bus
-            args.clockmatrix_addr = profile.get("clockmatrix_addr", "0x58")
-            args.clockmatrix_dpll_actuator = profile.get(
-                "clockmatrix_dpll_actuator", 3)
-            args.clockmatrix_dpll_phase = profile.get(
-                "clockmatrix_dpll_phase", 2)
-            args.clockmatrix_pps_clk = profile.get(
-                "clockmatrix_pps_clk", 2)
+        from peppar_fix.board_params import resolve_board
+        board = resolve_board(args.ptp_profile, profile)
+        if board.get("bus") is not None:
+            args.clockmatrix_bus = board["bus"]
+            args.clockmatrix_addr = board.get("addr")
+            args.clockmatrix_dpll_actuator = board.get("dpll_actuator")
+            args.clockmatrix_dpll_phase = board.get("dpll_phase")
+            args.clockmatrix_pps_clk = board.get("pps_clk")
+        elif profile.get("clockmatrix_bus") is not None:
+            log.error(
+                "profile %s wants a ClockMatrix actuator but no board "
+                "parameters resolved — install the private plugin package "
+                "on PYTHONPATH", args.ptp_profile)
     # Bootstrap parameters (from phc_bootstrap.py profile loading)
     if getattr(args, 'phc_settime_lag_ns', 0) == 0:
         args.phc_settime_lag_ns = profile.get(
@@ -7666,7 +7672,13 @@ def _do_bootstrap_phc(args, ptp, pps_freq_ppb, pps_freq_unc,
             from peppar_fix.clockmatrix_actuator import (
                 ClockMatrixActuator, ppb_to_fcw)
 
-            cm_addr = int(getattr(args, 'clockmatrix_addr', '0x58'), 0)
+            cm_addr_s = getattr(args, 'clockmatrix_addr', None)
+            if cm_addr_s is None:
+                raise RuntimeError(
+                    "ClockMatrix bus configured but no device address "
+                    "resolved; board parameters come from the private "
+                    "plugin package (see peppar_fix.board_params)")
+            cm_addr = int(cm_addr_s, 0)
             cm_dpll = getattr(args, 'clockmatrix_dpll_actuator', 3)
             cm_i2c = ClockMatrixI2C(cm_bus, cm_addr)
 
@@ -7996,11 +8008,18 @@ def _setup_servo(args, known_ecef, qerr_store, *, extint_store=None, ptp=None,
         _combo_params = resolve_combo_actuator_params(_resolve_do_uid(args))
         try:
             from peppar_fix.clockmatrix import ClockMatrixI2C
+            _cm_addr = getattr(args, 'clockmatrix_addr', None)
+            _cm_dpll = getattr(args, 'clockmatrix_dpll_actuator', None)
+            _cm_pps = getattr(args, 'clockmatrix_pps_clk', None)
+            if None in (_cm_addr, _cm_dpll, _cm_pps):
+                raise RuntimeError(
+                    "ClockMatrix bus configured but board parameters are "
+                    "incomplete (addr/dpll/pps_clk); they come from the "
+                    "private plugin package — see peppar_fix.board_params")
             cm_i2c = ClockMatrixI2C(
-                bus_num=args.clockmatrix_bus,
-                addr=int(getattr(args, 'clockmatrix_addr', '0x58'), 0))
-            cm_dpll = getattr(args, 'clockmatrix_dpll_actuator', 3)
-            cm_pps_clk = getattr(args, 'clockmatrix_pps_clk', 2)
+                bus_num=args.clockmatrix_bus, addr=int(_cm_addr, 0))
+            cm_dpll = _cm_dpll
+            cm_pps_clk = _cm_pps
             actuator, actuator_type, cm_one_dpll = _build_clockmatrix_actuator(
                 cm_i2c, cm_dpll, _combo_params, pps_clk=cm_pps_clk)
             if cm_one_dpll:

@@ -309,13 +309,15 @@ def _apply_bootstrap_profile(args):
     if args.phc_optimal_stop_limit_s == 1.0:
         args.phc_optimal_stop_limit_s = profile.get("phc_optimal_stop_limit_s", args.phc_optimal_stop_limit_s)
 
-    # ClockMatrix I2C parameters (optional — only on OTC hardware)
-    cm_bus = profile.get("clockmatrix_bus")
-    if cm_bus is not None:
-        args.clockmatrix_bus = cm_bus
-        args.clockmatrix_addr = profile.get("clockmatrix_addr", "0x58")
-        args.clockmatrix_dpll_actuator = profile.get(
-            "clockmatrix_dpll_actuator", 3)
+    # ClockMatrix I2C parameters (optional — only on clock-generator
+    # hardware).  Board values come from the private plugin package; the
+    # public profile is the fallback for third-party boards.  No defaults.
+    from peppar_fix.board_params import resolve_board
+    board = resolve_board(args.ptp_profile, profile)
+    if board.get("bus") is not None:
+        args.clockmatrix_bus = board["bus"]
+        args.clockmatrix_addr = board.get("addr")
+        args.clockmatrix_dpll_actuator = board.get("dpll_actuator")
 
     log.info("  phc_settime_lag_ns=%d phc_step_threshold_ns=%d phc_optimal_stop_limit=%.1fs",
              args.phc_settime_lag_ns, args.phc_step_threshold_ns, args.phc_optimal_stop_limit_s)
@@ -893,7 +895,13 @@ def main():
             from peppar_fix.clockmatrix import ClockMatrixI2C
             from peppar_fix.clockmatrix_actuator import ClockMatrixActuator, ppb_to_fcw
 
-            cm_addr = int(getattr(args, 'clockmatrix_addr', '0x58'), 0)
+            cm_addr_s = getattr(args, 'clockmatrix_addr', None)
+            if cm_addr_s is None:
+                raise RuntimeError(
+                    "ClockMatrix bus configured but no device address "
+                    "resolved; board parameters come from the private "
+                    "plugin package (see peppar_fix.board_params)")
+            cm_addr = int(cm_addr_s, 0)
             cm_dpll = getattr(args, 'clockmatrix_dpll_actuator', 3)
             cm_i2c = ClockMatrixI2C(cm_bus, cm_addr)
 

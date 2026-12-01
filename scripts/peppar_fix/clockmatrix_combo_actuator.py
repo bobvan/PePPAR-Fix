@@ -137,7 +137,7 @@ class ClockMatrixComboActuator(FrequencyActuator):
 
     Args:
         i2c: ClockMatrixI2C instance (bus + address configured by the caller;
-            i2c-15 on OTC / i2c-16 on Mini — P3 platform detection).
+            a board-specific mux channel — P3 platform detection).
         dpll_id: DPLL number (0-3).  Default 3 = the DO on otcBob1/ptBoat.
         combo_gain: realized_ppb / naive_ppb for this host's combo path
             (≈0.7 measured on otcBob1).  Default 1.0 = naive datasheet scaling,

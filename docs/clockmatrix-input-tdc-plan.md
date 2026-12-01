@@ -7,7 +7,8 @@
 > the **F9T PPS is CLK2** (verified by live recon + a Timebeat data point;
 > CLK5 reads no-signal on the OTC). The two boards differ — do not
 > cross-apply CLK/DPLL assignments. Also: the OTC ClockMatrix is behind a
-> `pca954x` mux (0x58 on i2c-15 = mux ch0), and the "OUTPUT_1 25 MHz
+> I2C mux (the channel is board-specific — see the private board notes),
+> and the "OUTPUT_1 25 MHz
 > CTRL_0=0x03=DPLL_3" claim below does NOT reproduce on the OTC (live read
 > gave OUTPUT1 CTRL_0=0x14; output→DPLL source-select decode is unconfirmed),
 > so **which DPLL drives the i226 25 MHz on the OTC is not yet positively
