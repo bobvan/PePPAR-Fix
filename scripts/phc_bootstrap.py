@@ -904,6 +904,7 @@ def main():
             cm_addr = int(cm_addr_s, 0)
             cm_dpll = getattr(args, 'clockmatrix_dpll_actuator', 3)
             cm_i2c = ClockMatrixI2C(cm_bus, cm_addr)
+            cm_i2c.verify_addressable(log)
 
             # Read current DPLL_3 state to account for existing frequency offset
             dpll_bases = {0: 0xC3B0, 1: 0xC400, 2: 0xC438, 3: 0xC480}

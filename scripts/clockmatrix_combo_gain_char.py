@@ -296,6 +296,7 @@ def main(argv=None) -> int:
         time.sleep(1.5)
 
     i2c = ClockMatrixI2C(args.bus, args.addr)
+    i2c.verify_addressable()   # raises if the device is not mapped
     actuator = ClockMatrixComboActuator(i2c, dpll_id=args.dpll, combo_gain=1.0)
     # Read PHASE_STATUS on the same DPLL WITHOUT reconfiguring it — setup() is
     # not called, so the DPLL keeps timebeat's PLL/auto state (phase live).

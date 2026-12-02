@@ -7681,6 +7681,8 @@ def _do_bootstrap_phc(args, ptp, pps_freq_ppb, pps_freq_unc,
             cm_addr = int(cm_addr_s, 0)
             cm_dpll = getattr(args, 'clockmatrix_dpll_actuator', 3)
             cm_i2c = ClockMatrixI2C(cm_bus, cm_addr)
+            # Prove the device is mapped before steering anything with it.
+            cm_i2c.verify_addressable(log)
 
             log.info("Zeroing PHC adjfine (frequency goes to ClockMatrix FCW)")
             ptp.adjfine(0.0)
@@ -8018,6 +8020,8 @@ def _setup_servo(args, known_ecef, qerr_store, *, extint_store=None, ptp=None,
                     "private plugin package — see peppar_fix.board_params")
             cm_i2c = ClockMatrixI2C(
                 bus_num=args.clockmatrix_bus, addr=int(_cm_addr, 0))
+            # Prove the device is mapped before steering anything with it.
+            cm_i2c.verify_addressable(log)
             cm_dpll = _cm_dpll
             cm_pps_clk = _cm_pps
             actuator, actuator_type, cm_one_dpll = _build_clockmatrix_actuator(
