@@ -8008,20 +8008,28 @@ def _setup_servo(args, known_ecef, qerr_store, *, extint_store=None, ptp=None,
         # back to PHC — Bob's no-default-actuator-gain rule.
         from peppar_fix.do_char_resolve import resolve_combo_actuator_params
         _combo_params = resolve_combo_actuator_params(_resolve_do_uid(args))
+
+        # Also resolve the board params and prove the device answers OUTSIDE
+        # the try, for the same reason: the handler below downgrades anything
+        # raised inside to a logged error plus a PHC fallback, and an
+        # unaddressable ClockMatrix must STOP the engine instead.  A device
+        # whose page register was never initialised accepts every transfer,
+        # returns 0xFF for every read and discards every write, so a servo
+        # that "falls back" here would report success while steering nothing
+        # — which is exactly what ran for 26 hours on 2026-12-01.
+        from peppar_fix.clockmatrix import ClockMatrixI2C
+        _cm_addr = getattr(args, 'clockmatrix_addr', None)
+        _cm_dpll = getattr(args, 'clockmatrix_dpll_actuator', None)
+        _cm_pps = getattr(args, 'clockmatrix_pps_clk', None)
+        if None in (_cm_addr, _cm_dpll, _cm_pps):
+            raise RuntimeError(
+                "ClockMatrix bus configured but board parameters are "
+                "incomplete (addr/dpll/pps_clk); they come from the "
+                "private plugin package — see peppar_fix.board_params")
+        cm_i2c = ClockMatrixI2C(
+            bus_num=args.clockmatrix_bus, addr=int(_cm_addr, 0))
+        cm_i2c.verify_addressable(log)
         try:
-            from peppar_fix.clockmatrix import ClockMatrixI2C
-            _cm_addr = getattr(args, 'clockmatrix_addr', None)
-            _cm_dpll = getattr(args, 'clockmatrix_dpll_actuator', None)
-            _cm_pps = getattr(args, 'clockmatrix_pps_clk', None)
-            if None in (_cm_addr, _cm_dpll, _cm_pps):
-                raise RuntimeError(
-                    "ClockMatrix bus configured but board parameters are "
-                    "incomplete (addr/dpll/pps_clk); they come from the "
-                    "private plugin package — see peppar_fix.board_params")
-            cm_i2c = ClockMatrixI2C(
-                bus_num=args.clockmatrix_bus, addr=int(_cm_addr, 0))
-            # Prove the device is mapped before steering anything with it.
-            cm_i2c.verify_addressable(log)
             cm_dpll = _cm_dpll
             cm_pps_clk = _cm_pps
             actuator, actuator_type, cm_one_dpll = _build_clockmatrix_actuator(
