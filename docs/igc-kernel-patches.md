@@ -266,10 +266,10 @@ combined tree is built and installed via DKMS as a single module.
 
 | Host | Has i226? | Needs igc patches? | Notes |
 |------|-----------|---------------------|-------|
-| TimeHat | Yes (TimeHAT board, PCIe) | **Yes** | Runs ptp4l as GM + PHC discipline |
-| MadHat | Yes (TimeHAT board, PCIe) | **Yes** | Runs PHC discipline; ptp4l planned |
+| TimeHat | Yes (TimeHAT board, PCIe) | **Yes** | Runs ptp4l as GM + PHC discipline.  **The only host where igc actually loads.** |
+| MadHat | **No — Intel I210** (reworked I210-T1, `igb`) | No | Corrected 2026-12-06: the row previously read "Yes (TimeHAT board, PCIe)", contradicting this doc's own 2026-10-07 note above.  `igc` never loads here, which is why a DKMS tree on this host sat inert and lost the adjfine patch unnoticed for two months. |
 | clkPoC3 | No (Pi 4, bcmgenet only) | No | DKMS tree installed but igc never loads |
-| ocxo | Yes (E810-XXVDA4T) | No — uses `ice` driver | Different driver, different bugs |
+| ~~ocxo~~ → ptpmon | Yes (E810-XXVDA4T) | No — uses `ice` driver | Different driver, different bugs.  Host decommissioned as `ocxo` 2026-06-14 and recommissioned as `ptpmon`. |
 
 ## Which patches are deployed, and why — decision 2026-11-03
 
@@ -382,3 +382,68 @@ It should be removed from any host where it exists — it's half-patched
 and the 5.4.0 source base predates the ppsfix changes, making it
 unsuitable as a production driver.  The patch files in
 `drivers/igc-adjfine-fix/` preserve the work for posterity.
+
+---
+
+## Kernel 6.18.50 on TimeHat — deployed and verified 2026-12-06
+
+First boot of `6.18.50+rpt-rpi-2712` on TimeHat, at **12:05:32Z 2026-12-06**,
+replacing 6.12.75 after 60 days of uptime.  Done deliberately on Bob's word
+before the host travelled, for the reason in the next section.
+
+**All checks on the new kernel passed:**
+
+| | |
+|---|---|
+| `systemctl is-system-running` | running, **0 failed units** |
+| i226 | enumerated, `eth1` link up |
+| patched igc loaded | `edge_check_delay_us=20`, `edge_check_invert=0` |
+| `ptp0` | present, same `clock_name`, `n_per_out=2`, `n_extts=2`, **`adjust_phase=0`** |
+| dmesg | **0 igc errors** (no error / fail / timeout / reset lines) |
+| pin programming | `SDP0 → 2 0` and `SDP3 → 2 1` both accepted |
+| PEROUT | 1 Hz on ch0 **and** 32,000 Hz on ch1 armed **simultaneously** |
+| frequency adjust | ±100 ppb set and restored; range ±62,499,999 ppb |
+
+DKMS state: **`igc/6.18.50-ppsfix.2`** for 6.18.50 (the *rebased* build — ppsfix
+applied to the stock igc of this exact kernel, so the 16 upstream fixes the old
+snapshot lineage reverted are present).  `igc/6.12.0-ppsfix.1` is retained for
+the fallback kernel, whose image is still on disk at
+`/boot/vmlinuz-6.12.75+rpt-rpi-2712`.
+
+> **Note for anyone comparing wedge data across this date.** TimeHat's module
+> changed lineage, not just version: `6.12.0-ppsfix.1` descends from the
+> snapshot approach, `6.18.50-ppsfix.2` from `rebase.sh`.  Among the upstream
+> fixes the snapshot reverted is a **TX-timestamp interrupt hardware-bug
+> workaround sitting in the same code path as Patch 2 (adjfine)**.  So
+> pre- and post-2026-12-06 observations from this host are **not the same
+> experiment**, and must not be pooled.
+
+### ⚠ The trap this boot walked out of: a staged kernel is already the default
+
+TimeHat ran 6.12.75 from 2026-10-07 to 2026-12-06 **while its boot image was
+already 6.18.50** — `/boot/firmware/kernel_2712.img` was replaced on
+2026-11-03 when the package was installed, and the metapackage
+`linux-image-rpi-2712` pointed at `1:6.18.50-1+rpt1` from that day.
+
+**On a Raspberry Pi there is one kernel image per platform and installing a
+kernel overwrites it.**  There is no boot menu.  So "we staged a kernel and
+have not rebooted yet" is **not** a held-back state — it means *the next boot,
+whoever causes it, lands on the new kernel*.  A host that has not rebooted in
+weeks is one power cut away from an untested kernel, at a moment nobody chose.
+
+That matters more here than on an ordinary host: if DKMS has not built the
+patched igc for the new version, the host comes up with **stock igc** — no PPS
+input path (both edges delivered, so a consumer picks wrong about half the
+time) and a 1 Hz PEROUT that is a 500 ms square wave rather than a pulse.
+Both failures are quiet.
+
+**The 30-second check, before any reboot and after any `linux-image` update:**
+
+```sh
+uname -r                       # what is running
+ls /lib/modules                # what a reboot could land on
+dkms status | grep igc         # is the patched module built for that version?
+```
+
+If the newest entry in `/lib/modules` has no matching DKMS build, **do not
+reboot** until `rebase.sh` has run for it.
