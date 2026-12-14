@@ -720,3 +720,40 @@ PPS-vs-Rb stream.  The "cha" suffix is stale for the general call.
 **Proposed**: `load_ticc_channel` (or `load_channel_samples`).  Rename
 opportunistically when next touching that file's callers.
 **Notes**: 2026-07-09.
+
+## 2026-12-14 — a misnomer that caused a real defect
+
+### `igc/<ver>-ppsfix.<n>` (DKMS package name) — Dangerous
+
+**Where**: DKMS package / module name, as reported by `dkms status` and
+as laid down in `/usr/src/igc-*-ppsfix.*`; referenced throughout
+[igc-kernel-patches.md](igc-kernel-patches.md).
+**Claim**: the package contains the ppsfix patch (TimeHAT PPS dual-edge).
+**Actual**: it contained **two** independent patches — ppsfix *and* the
+adjfine `TSYNCTXCTL`/TIMINCA guard — and the name mentions only the
+first.  `igc-kernel-patches.md` documents them as "Patch 1" and
+"Patch 2", but nothing in the artifact's name does.
+**Why it matters**: this is no longer hypothetical.  When the package was
+rebased from kernel 6.12 to 6.18.50 (`igc/6.18.50-ppsfix.2`), **ppsfix
+was preserved and the adjfine guard was silently dropped** —
+`igc_ptp_adjfine_i225()` came back as bare upstream, with zero
+occurrences of `txctl & ~IGC_TSYNCTXCTL_ENABLED` anywhere in the tree.
+The rebase preserved the patch the package is named after and lost the
+unnamed passenger.  The loss then survived review, because the natural
+verification — "are all the ppsfix hunks and both module parameters
+present?" — is *true* of the rebased package and does not look at
+adjfine at all.  A name that lists one of two payloads produces a
+checklist that validates one of two payloads.
+**Proposed**: name the artifact for its contents, e.g.
+`igc-ppsfix-adjfine`, or carry a manifest the verification checklist
+reads instead of a name humans interpolate.  Either way the deployment
+checklist in `igc-kernel-patches.md` should assert **each** patch
+independently rather than inferring a set from the package name.
+**Notes**: found 2026-12-06 by diffing the archived DKMS source trees
+after TimeHat was rebooted onto 6.18.50, and only possible because the
+trees had been pulled to gt before the host left the lab — the
+measurements alone could not have shown it.  Evidence and consequences:
+[igc-wedge-campaign-2026-08-27.md](igc-wedge-campaign-2026-08-27.md).
+The dropped guard may or may not be worth restoring — that is the open
+experimental question — but its removal should have been a decision,
+not a side effect of a rename boundary.

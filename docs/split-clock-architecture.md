@@ -146,6 +146,30 @@ Add the separately documented [i226 PEROUT 500 ms bug](i226-perout-500ms-bug.md)
 wedge is closed.**  This is the largest practical risk in the sketch, and it is
 already sitting in our own docs.
 
+> **Correction (2026-12-14) — the verdict stands, the grounds change.**
+> The 11-arm campaign of 2026-08-27
+> ([igc-wedge-campaign-2026-08-27.md](igc-wedge-campaign-2026-08-27.md))
+> **did not reproduce the ~44 min MTBF** quoted above: 90 minutes at
+> exactly that configuration ran clean on both binaries, and ten arms on
+> a freshly loaded driver — TX from 1 Hz to 171 kHz — produced zero
+> timeouts.  So the *rate* this section leans on is not established, and
+> the sentence "the v3 adjfine patch reduces the rate but does not remove
+> the failure" is not supported by a measured rate either.
+>
+> What **is** confirmed is the part that matters more for an unattended
+> split clock: **the failure does not self-recover.**  EXTTS stays dead
+> after all TX load stops and returns only on `rmmod`/`insmod`.  For a
+> rooftop ear on PoE or an indoor unit expected to hold over
+> unsupervised, a non-recovering PPS-capture failure of *unknown* rate is
+> arguably a worse basis for a design decision than a known 44-minute
+> one, because it cannot be engineered around with a watchdog interval.
+> The verdict therefore survives on non-recovery, not on frequency.
+>
+> One further caution specific to this section's remedy talk: the driver
+> now shipping (`igc/6.18.50-ppsfix.2`) **has no adjfine guard at all** —
+> the rebase kept ppsfix and dropped it.  Any i226 plan must state which
+> binary it assumes.
+
 #### Checked against Time-Appliances-Project/TimeHAT (2026-08-26) — nothing to adopt
 
 [TAP's TimeHAT](https://github.com/Time-Appliances-Project/TimeHAT) ships
@@ -192,9 +216,24 @@ guaranteed expiries.**  If so, the correct patch is small — when `found`, free
 *every* occupied slot, not just the expired ones, because the register read has
 already invalidated them all.
 
-Untested.  It is cheap to test (`tx_hwtstamp_timeouts` counter and dmesg on a
-box doing 1 Hz adjfine + 1 Hz ptp4l), and worth doing before writing i226 off
-permanently, because it would rehabilitate a lot of cheap hardware.
+~~Untested.~~  **Tested 2026-08-27, and it holds.**  Arm A of the campaign
+caught the cascade in kernel timestamps on a wedged NIC: **112 bursts on an
+exact 16.00 s period**, every one of them a lone expiry followed 2.00 s later
+by a burst of **three** more, intra-burst spans of 10–16 µs.  One expiry, then
+up to three more, against four slots — the prediction above, with its
+arithmetic.  Max observed burst was `n=3`, never 4, which is what "free every
+occupied slot *except* the one that just expired" predicts.
+
+So the proposed patch — when `found`, free *every* occupied slot, not just the
+expired ones — is aimed at a mechanism that is now observed rather than
+hypothesized.  That is the strongest remaining argument for rehabilitating
+i226, and it is a small patch.
+
+Two caveats before anyone acts on it.  The campaign could not reproduce *entry*
+into the wedged state from a clean driver at all, so this fix addresses how the
+failure propagates, not what starts it; and arm A's NIC was already failing when
+the arm began, so the 16 s metronome is the steady state, not the onset.  See
+[igc-wedge-campaign-2026-08-27.md](igc-wedge-campaign-2026-08-27.md).
 
 ### 3.4 Multiple NICs means multiple clock domains — a real switch has one
 

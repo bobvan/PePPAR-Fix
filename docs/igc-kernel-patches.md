@@ -54,6 +54,14 @@ calling `adjfine()` at 1 Hz) and PTP hardware timestamping (ptp4l
 sending Sync packets).  At `logSyncInterval -7` (128 Hz): ~30 min
 MTBF.  At `logSyncInterval 0` (1 Hz): ~64 hour MTBF.
 
+> **Correction (2026-12-14).**  Treat all three MTBF figures in this
+> document (~30 min, ~64 h, ~44 min below) as **single-window
+> observations, not rates**, and do not compare them to each other: they
+> were taken on different workloads, and the record cannot say which
+> driver binary produced any of them.  The ~44 min figure **did not
+> reproduce** — see
+> [igc-wedge-campaign-2026-08-27.md](igc-wedge-campaign-2026-08-27.md).
+
 **The fix** (v3): Hold `tmreg_lock`, temporarily disable TX
 timestamping via `TSYNCTXCTL`, write TIMINCA, re-enable.  The disable
 window is ~1 µs — any TX packet in that window simply gets no hardware
@@ -65,6 +73,16 @@ timestamp (no corruption, no timeout, no wedge).
 `TSYNCTXCTL` references.  The simplest runtime check: if the driver is
 patched with the ppsfix AND has adjfine fix, `igc_ptp.c` has 12+
 `TSYNCTXCTL` references in the DKMS source (vs 9 for ppsfix-only).
+
+> **Important (2026-12-14): the shipping driver is now ppsfix-only.**
+> The rebase to `igc/6.18.50-ppsfix.2` kept ppsfix and **dropped the
+> adjfine guard entirely** — `igc_ptp_adjfine_i225()` is bare upstream
+> and the `txctl & ~IGC_TSYNCTXCTL_ENABLED` sequence appears zero times
+> anywhere in that tree.  So this check will correctly report "adjfine
+> patch NOT applied" on a current host, and that is the real state, not
+> a fault in the check.  The DKMS package is named for ppsfix but
+> carried two patches; the rebase preserved the one it is named after.
+> See [misnomers.md](misnomers.md).
 At runtime, the definitive test is absence of `Tx timestamp timeout`
 in `dmesg` during PHC discipline + ptp4l operation.
 
@@ -83,6 +101,20 @@ permanent wedge where all 4 TX timestamp slots are occupied and every
 subsequent attempt times out.  Observed MTBF on TimeHat: ~44 minutes
 at 1 Hz adjfine + 1 Hz ptp4l sync.  Once wedged, the subsystem does
 not self-recover — it stays broken until driver reload or reboot.
+
+> **Correction (2026-12-14), from the 11-arm campaign.**  The
+> non-recovery is **confirmed** and is the robust part of this
+> paragraph: EXTTS stays dead after all TX load stops and returns only
+> on `rmmod`/`insmod`.  The **~44 min MTBF did not reproduce** — arm B
+> ran this exact configuration (patched, 1 Hz adjfine + 1 Hz TX) for 90
+> minutes clean, stock for 90 minutes, and two further arms for 60
+> minutes each.  Ten arms on a freshly loaded driver, TX from 1 Hz to
+> 171 kHz, produced zero timeouts.  The cascade description above
+> remains well supported as the *mechanism* of the wedged state — arm A
+> showed 112 bursts on an exact 16.00 s period, `n<=3` against 4 slots —
+> but entry into that state was never reproduced from a clean driver,
+> and the only run ever seen to enter it had **unthrottled** adjfine.
+> Details: [igc-wedge-campaign-2026-08-27.md](igc-wedge-campaign-2026-08-27.md).
 
 The timeout handler (`igc_ptp_tx_hang()`) clears stranded slots after
 15 seconds, but the cascade happens faster than the recovery.  A more
@@ -158,6 +190,18 @@ sudo journalctl -u ptp4l --since "1 hour ago" | grep -c FAULTY
 | 2026-04-07 | MadHat | Dual-edge EXTTS, servo demands 3 Mppb | Missing ppsfix (Patch 1) | Installed ppsfix DKMS |
 | 2026-04-14 | TimeHat | 1,266 Tx timestamp timeouts over 18h; ptp4l MASTER→FAULTY loop every 24s; AntPosEstThread correlation gate stall | adjfine race — ppsfix installed but adjfine patch never applied to ppsfix source tree | Applied adjfine patch to ppsfix tree (this fix) |
 | 2026-04-15 | TimeHat | TX timestamp timeouts resume 44 min after boot despite v3 patch; EXTTS wedges; ptp4l MASTER→FAULTY every 24s; no adjfine running at time of first timeout cascade | **Not the adjfine race.** v3 patch protects adjfine but the TSYNCTXCTL stranding failure cascades: one stranded slot during adjfine sits for 15s, during which ptp4l TX attempts also strand, wedging the subsystem permanently. Once wedged, every subsequent TX timestamp fails even without adjfine. See "Patch 2 limitations" below. | Investigation ongoing |
+
+> **Correction (2026-12-14) — the 2026-04-15 row.**  Its root-cause
+> column reads as settled; it is not.  The row is a self-consistent
+> two-phase story (wedge entered during adjfine, then sustained without
+> it), but it was never verified, and the record **cannot say which
+> binary produced it**: the adjfine work was folded into the ppsfix
+> source at 15:01 that day and the row was written at 17:38, with the
+> reboot-onto-rebuilt-module question unlogged and two vendored trees
+> present.  That ambiguity is why driver identity is now asserted at
+> runtime (`--expect-srcversion`, stamped into every CSV row) rather
+> than inferred.  The campaign supports the row's *mechanism* and leaves
+> its *trigger* open.
 
 ## Old / stale DKMS trees
 
