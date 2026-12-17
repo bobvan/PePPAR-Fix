@@ -5,6 +5,226 @@ Fix.  We carry two independent patch sets in `drivers/` to fix them.
 Both must be applied together for correct operation on any i226 host
 that runs PHC discipline + ptp4l.
 
+> ## ⚠ 2026-12-17 — TimeHat is on BBGresearch's bench, and ASPM is now an uncontrolled variable
+>
+> TimeHat is back from London and on BBGresearch's FoB0 bench for an indoor
+> cold-start experiment — no GNSS, an Airspy Mini, the lab PPS on SDP1 as truth
+> only.  Bob's decision; they stop cleanly on request.  Reported by their lead
+> with all five changes read back.  Two of them bear on this document.
+>
+> **1. ASPM L1 is disabled at runtime on the i226 link** (Hardy, on Bob's go;
+> undo line in `~/BBG-REHEARSAL-20261206-README.txt`).
+>
+> > **Provenance — settled 2026-12-18, BBG-side, owner assigned.**  Hardy, at
+> > **23:21:14Z on 12-17** on Bob's go, runtime only; recorded in
+> > BBGresearch's own `timehat-shared-host` memory and at **line 59** of
+> > TimeHat's `~/BBG-REHEARSAL-20261206-README.txt`, which carries the undo.
+> > **BBGresearch owns restoring L1 at handback**, and will announce it as a
+> > verified notice.  Note the timestamp sits 8 s after the 23:21:06Z PHC
+> > step — same operation window.
+> >
+> > It is recorded this precisely because it was briefly contested: their lead
+> > said they had made no ASPM change and suggested it was ours or older, then
+> > checked and corrected it themselves, root-causing it to a compacted context
+> > that had dropped Hardy's action.  **A hive's left hand not knowing its right
+> > is a normal failure mode, and theirs self-corrected within one exchange** —
+> > the lesson is about where a record lives, not about anyone's care.  The
+> > evidence below is kept because it settled the question without needing
+> > either side's log, and would do so again: **PePPAR-Fix has no ASPM mechanism
+> > anywhere** — no script, unit or config in this repo touches `l1_aspm` or
+> > `pcie_aspm`, and no process of ours has run on that host.  On TimeHat,
+> > `pcie_aspm` is **not on the kernel cmdline**, the global policy is
+> > `[powersave]` (which would *enable* ASPM), yet the i226's
+> > `link/l1_aspm` reads **0** and `lspci` shows capability `ASPM L1` with
+> > control `ASPM Disabled` — i.e. it was **explicitly disabled for that device
+> > at runtime**.  Nothing persists it: no unit under `/etc/systemd/system`, no
+> > `rc.local`, nothing in `/etc/bbg`.  And `boot_id` plus a 16 h 37 m uptime
+> > put the current boot at ~23:03Z 2026-12-17, **after** which their own
+> > 12-17 notice records the change — so it cannot predate this run either.
+> >
+> > **The risk this closed off:** the undo line lives in *their* README, so
+> > only BBGresearch can cleanly revert it.  Had the change dropped out of
+> > their log while sitting in ours as theirs-but-unowned, **nobody would have
+> > owned restoring L1** at handback — and our closing test's interpretability
+> > depends on that state being known and restorable.  That is now explicitly
+> > their action, with a `boot_id` run-ender queued so a watchdog reboot
+> > restoring L1 reads as a *new run* rather than continuity.
+> >
+> > **Transferable bit:** the fact survived in a file **on the host** and in a
+> > durable memory, not in a conversation — which is why it was recoverable
+> > after a context compaction dropped it.  Put host state where the host
+> > keeps it.  **PCIe link power
+> management appears nowhere in this document's campaign** — it was never
+> considered as a factor in either the RX-ring fault or the TX-timestamp wedge,
+> and it is a standard first suspect for Intel NIC link faults.  No claim here
+> that it matters; the point is narrower and worse:
+>
+> > **It is not persistent — a reboot restores it.**  So a wedge test run
+> > now and a wedge test run after the next reboot differ in a PCIe
+> > power-management variable that nobody is tracking.  **Any future run of the
+> > closing test below must record ASPM state** (`lspci -vv` on the i226's
+> > link, `LnkCtl: ASPM`) or its result is uninterpretable against the
+> > historical data, all of which was taken with ASPM at whatever the default
+> > was.
+>
+> **2. The i226 PHC was stepped to system time + 37 s at 23:21:06Z, frequency
+> adjustment 0 ppb.**  That puts the PHC on **TAI** — the normal linuxptp
+> convention, not an anomaly, so do not "correct" it.  But an engine restart on
+> this host would find a PHC 37 s off UTC and an unsteered frequency, which is
+> not the state `docs/phc-bootstrap.md` assumes a warm start inherits.
+>
+> **This run is NOT the closing test, and must not be banked as one.**  The
+> TX-timestamp wedge's stated trigger is *1 Hz adjfine concurrent with 1 Hz
+> ptp4l sync*.  BBGresearch's configuration drives **neither**: a single
+> one-shot step, 0 ppb thereafter, no ptp4l discipline, and the load is EXTTS
+> **capture** on SDP1 plus two PEROUTs (SDP0 1 Hz, SDP3 32 kHz).  Input
+> timestamping and output generation are different hardware paths from TX
+> timestamping.  **A clean multi-hour run here is therefore not evidence that
+> the wedge was power all along** — it exercises the wrong side of the race.
+> Worth asking them to report any `Tx Unit Hang` / `Reset adapter` lines or
+> EXTTS stalls they happen to see, as free data on a different workload, but
+> that is all it is.
+>
+> The closing test still needs the i226, still wants
+> `tools/igc_tx_timeout_repro.py` under the production configuration, and is
+> still Bob's call — see the 2026-10-07 section below.  The practical note is
+> that the window for it is whenever BBGresearch releases the host, and that
+> **ASPM should be returned to its default, or deliberately pinned and
+> recorded, before that run starts.**
+>
+> **Read back by BBGresearch on request, same day — the numbers to keep:**
+>
+> - **The i226's ASPM default on this host is L1.**  `lspci` on `0001:01:00.0`
+>   read `LnkCtl: ASPM L1` at boot and `ASPM Disabled` after their change;
+>   `LnkSta` 5 GT/s x1 throughout.  **So every historical datapoint in this
+>   document was taken at L1**, which is the baseline a future test compares
+>   against.  At handback they either reboot (restoring L1) or say explicitly
+>   that it is still off.
+> - **No dual ownership of SDP0.**  Our `phc-pps-out.service` is
+>   `UnitFileState=disabled`, inactive, with no journal entries this boot and
+>   no `ActiveEnterTimestamp`, and all four pins read `0 0` *before* they
+>   armed anything.  SDP0 during this run is theirs alone — nothing of ours
+>   races it, and no action is needed from us.
+> - Clean so far: no `Tx Unit Hang` or `Reset adapter` in this boot's kernel
+>   log, `carrier_changes` 2 (boot only), SDP1 EXTTS truth log gap-free since
+>   ~23:22Z.
+>
+> **Superseded within a day — the PHC is NOT being steered.**  The 2026-12-17
+> report said it would be steered from `bbgnd` later in the run, and on that
+> basis this note briefly claimed the run would drive one side of the
+> adjfine/TX race.  **It does not.**  Bob has since decided BBGresearch will
+> *build* the `bbgld` arms first, so TimeHat's blind run stays static for
+> **days**: the PHC is **free-running at adj 0 with nothing steering it**, and
+> the only load is SDP1 EXTTS capture plus two PEROUTs (SDP0 1 Hz, SDP3
+> 32 kHz).
+>
+> So this run exercises **neither** side of the race — not adjfine, not ptp4l
+> TX timestamping — and yields nothing either way about the TX-timestamp
+> wedge.  Their logger still watches for `Tx Unit Hang` / `Reset adapter` and
+> will send the timestamp plus an `ethtool -S` snapshot, which is worth having
+> as a long-baseline observation of a near-idle i226 with ASPM off, but it is
+> **not** evidence about the wedge in either direction.  Recorded as a
+> correction rather than edited away, because the asymmetry claim was wrong for
+> about a day and someone reading only the conclusion would inherit it.
+>
+> **Sequencing, which is favourable.**  A reboot restores ASPM to L1 and
+> thereby ends their run — so the state our closing test wants (ASPM at the
+> historical default) arrives exactly when the host comes free.  The test
+> naturally follows their run rather than competing with it.  The real cost is
+> only that the i226 is unavailable for days.
+>
+> **The adjfine window is deferred, not dead — it returns with `bbgld`.**
+> Confirmed by BBGresearch 2026-12-18: when `bbgld` runs on TimeHat it **will**
+> steer the PHC — one step at cold start, then **frequency-only adjustment
+> (`adjfine`) from then on**.  That phase therefore drives the adjfine side of
+> the race, which the current blind run does not.  They will say before it
+> starts, and state the ASPM condition then.  Two things to keep straight when
+> it does:
+>
+> - It is **still not the closing test** — no ptp4l, so the TX-timestamping
+>   side is absent.  A clean run remains uninformative.  **A hang under
+>   `adjfine` alone would contradict this document's stated trigger** and would
+>   mean the race never needed the ptp4l side.
+> - **Cadence: ~1 write per 300 s — NOT 1 Hz.**  Superseded by the pre-start
+>   notice (`bbgld` main `f00abb3`, policy gnss `"none"`): one `ADJ_SETOFFSET`
+>   step when the corrections and the HD Radio / ATSC 3.0 marks first agree,
+>   then **one `adjfine` write per decision, about every 300 s, slew capped at
+>   100 ppm**.  The 1 Hz figure below belonged to `efec496`'s ticker; the
+>   no-GNSS variant decides per capture.  **This is exactly the carry-forward
+>   the note warned against, and it happened within a day** — which is the
+>   argument for having flagged it rather than banking the number.
+>
+>   **What that costs us, arithmetically.**  The old ~44 min MTBF at 1 Hz is
+>   ≈ 2,640 adjfine writes per wedge.  At one write per 300 s, accumulating
+>   2,640 writes takes **9.2 days**, and exposure per unit wall time is
+>   **300× lower**.  So a multi-day clean run buys **well under one
+>   MTBF-equivalent of adjfine exposure**.  The asymmetry therefore hardens:
+>   a clean result is now close to worthless as evidence, and **only a hang
+>   remains informative**.
+>
+>   **State the assumption, because it is doing the work:** this treats the
+>   wedge hazard as scaling with *write count* — the natural model for a race,
+>   where each write is one chance to hit it.  If the hazard were instead
+>   *time*-based (thermal, a slow resource leak), wall time would be what
+>   counts and the arithmetic inverts.  Nobody has established which, and the
+>   44 min anchor is itself now attributed to a power fault, so it is a weak
+>   yardstick in either direction.  Do not quote the 9.2 days as a
+>   requirement; quote it as the scale of what a clean run does not prove.
+>
+> - The earlier reading, retained for provenance: **1 Hz** on `bbgld` main
+>   `efec496`, **from a code reading, not a measurement**, and that
+>   distinction is theirs, stated plainly.  `Steering.on_extint` ends in a
+>   single `phc.set_freq_ppb` (`bbgld.py:578`) on each EXTINT edge while
+>   LOCKED; the ticker (`bbgld.py:3310`) sleeps 1.0 s *after* its work, so the
+>   true period is 1 s **plus** the work — i.e. the effective rate is **≤ 1 Hz
+>   and slightly variable**, not exactly 1 Hz.  Directly comparable to our
+>   stated trigger's adjfine side.
+> - **The writes are unconditional, which is the part that makes the window
+>   robust.**  When steering is not allowed and EXTINT is stale, the ticker
+>   still calls `on_extint(0.0, False)` each tick, which holds the integral and
+>   **still writes the frequency**.  So the adjfine side is driven
+>   *regardless of lock state* — the exposure does **not** depend on the
+>   no-GNSS cold start succeeding.  (That robustness still holds under the
+>   300 s cadence; it is the *rate*, not the unconditionality, that changed.)  A cold start that never locks still
+>   exercises the race's adjfine side for the whole run, which is what makes
+>   this worth watching at all.
+> - The no-GNSS variant's own observations arrive per capture (tens of seconds
+>   to minutes), but **the ticker's 1 Hz write carries over unless they change
+>   it**.  BBGresearch will state the figure as a design choice and give the
+>   real one, with the ASPM condition, before it runs on TimeHat — **confirm
+>   both at that point** rather than carrying today's reading forward.
+>
+> **⚠ Two ways a NON-wedge will look like a wedge on this bench — check both
+> before reading any hang.**  Reported by BBGresearch 2026-12-18 15:37Z, and
+> the first one is their observation, not ours.
+>
+> 1. **Memory pressure masquerades as a hang.**  The kernel OOM-killed
+>    `bbgad_hdradio` (anon-rss 2.80 GB) at 15:30:58Z while `bbgad_atsc3` held
+>    2.1 GB on the same capture.  systemd restarted the arm; no watchdog event,
+>    no NIC event, pins unchanged, `bbgld` ran through it.  **A memory thrash
+>    on this host looks like a hang from outside** — so if the i226 goes quiet,
+>    **grep the kernel log for `oom-killer` / `Out of memory` first** and only
+>    then read it as a TX hang.  They have since disabled `bbgad@atsc3` so one
+>    decoder arm runs at a time; `MemAvailable` back to 6.3 GB.
+> 2. **An OOM-triggered watchdog reboot would silently restore ASPM to L1
+>    mid-run.**  MadHat hit the same OOM at 15:11Z and **its hardware watchdog
+>    rebooted it** at 15:21Z.  TimeHat is exposed to the identical cascade, and
+>    because the ASPM change is runtime-only, a reboot flips the link's power
+>    management back to L1 *without anyone deciding to*.  Any portion of the
+>    run after such a reboot is therefore **not comparable** to the portion
+>    before it.  **Before attributing any hang, confirm the boot has not
+>    changed** — `uptime`, or better `cat /proc/sys/kernel/random/boot_id`
+>    against the value at run start — and re-read `LnkCtl: ASPM`.
+>
+> This is the **fourth** confound to land on this campaign after the fact: the
+> ~44 min MTBF (a power supply), eth1's 40-day dead RX, ASPM, and now host
+> memory pressure.  The pattern is consistent enough to be a method note —
+> **on this host, "the NIC stopped" has so far never been the NIC.**
+>
+
+> ---
+>
+
 > ## ⚠ 2026-10-05 — A CONCRETE TRIGGER FOR THE TX HANG, AND IT IS NOT A SOFTWARE WORKLOAD
 >
 > **Measured by BBGresearch (Caleb) from TimeHat's dmesg, verified here.**
