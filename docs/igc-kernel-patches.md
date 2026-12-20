@@ -194,6 +194,45 @@ that runs PHC discipline + ptp4l.
 >   real one, with the ASPM condition, before it runs on TimeHat — **confirm
 >   both at that point** rather than carrying today's reading forward.
 >
+> ## ✅ Run 1 closed 2026-12-20 17:38:59Z — clean, and worth ~7% of one MTBF
+>
+> `bbgld` was stopped at **17:38:59Z**, closing the first exposure interval.
+> Bob asked for a second cold-start run instead of the handback, so TimeHat
+> stays with BBGresearch.  **Run 1 was 15 h 14 m 20 s = ~183 adjfine writes at
+> the 300 s cadence — 6.9% of one old-MTBF-equivalent.**
+>
+> End-of-run-1 snapshot, taken before run 2 could mix into it (the counters are
+> the NIC's and carry across a bbgld or collector restart):
+>
+> ```
+> tx_hwtstamp_timeouts  0     tx_timeout_count     0      <- all unchanged
+> tx_hwtstamp_skipped   0     rx_hwtstamp_cleared  0
+> Tx Unit Hang          0     Tx timestamp timeout 0
+> boot_id fd7a265a-09b7       unchanged -> no reboot, genuine continuity
+> oom-killer            6     unchanged -> no new OOM events
+> l1_aspm               0     ASPM still off
+> eth1 carrier_changes  2     boot only
+> edge_check_delay_us  20     Patch 1 still loaded
+> FINGERPRINT lines in log: 0
+> ```
+>
+> **⚠ Correct the exposure model: it is NOT a calendar date.**  The projection
+> below of "one MTBF-equivalent around 2026-12-29" assumed *continuous* running.
+> `bbgld` stops between runs, so exposure accrues **only while it is in REMOTE
+> mode steering frequency**.  Track **accumulated adjfine writes across runs**,
+> not elapsed days.  **Running total: ~183.**
+>
+> **⚠ Three journal warnings are TEST ARTIFACTS, not events.**
+> `journalctl -t bbg-eth1watch -p warning` returns **3** lines, from
+> BBGresearch's pre-install fire test (a copy whose fingerprint set included
+> `rx_packets`) — not from anything the NIC did.  The log itself holds **0**
+> `FINGERPRINT` lines, which is what disambiguates them: **cross-check the log
+> against the journal, because the warning count alone is misleading.**  Same
+> class as the `oom-killer = 6` baseline and the two `FULL start` lines — a
+> pre-existing non-zero count that reads as evidence.
+>
+> ---
+>
 > ## ⏱ 2026-12-20 02:24:39Z — the adjfine window OPENED.  Baseline for reading a hang.
 >
 > `bbgld` took its one PHC step at **02:24:39Z** and went to REMOTE mode, which
