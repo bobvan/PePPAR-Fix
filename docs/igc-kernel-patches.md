@@ -194,6 +194,22 @@ that runs PHC discipline + ptp4l.
 >   real one, with the ASPM condition, before it runs on TimeHat — **confirm
 >   both at that point** rather than carrying today's reading forward.
 >
+> ## Run 2 blind 18:05:42Z → 19:05:42Z — also clean.  Changes nothing.
+>
+> Endpoint read 19:05:50Z, `bbgld` **still running in REMOTE** (unblinded), so
+> this is the blind's end, not the end of adjfine exposure.  Every fingerprint
+> counter **0**; `Tx Unit Hang` / `Reset adapter` / `Tx timestamp timeout` all
+> **0**; `FINGERPRINT` lines **0**.  Every masquerade baseline held: `boot_id`
+> `fd7a265a-09b7` unchanged across 2 d 20 h uptime, oom-killer still **6**,
+> `l1_aspm` still 0, `carrier_changes` still 2, `edge_check_delay_us` 20.
+> The 3 journal warnings remain the pre-install fire test.
+>
+> **Per the block below this is not evidence about the wedge** — ptp4l is still
+> absent, so the coincidence the race needs cannot occur at any duration.  What
+> the two runs *do* establish is narrower and still worth having: **the patched
+> igc survives ordinary `adjfine` steering with ASPM off, with Patch 2 absent,
+> across ~16 h and two cold starts, without a single TX-timestamp event.**
+>
 > ## ⛔ Why NO run of this shape can test the wedge — write count is the wrong metric
 >
 > Established 2026-12-20, after two successive corrections to this document's
