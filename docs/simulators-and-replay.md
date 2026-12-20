@@ -328,3 +328,47 @@ exists and shows the filter routing misfit into ZTD *in a vacuum*;
   **Decided** (main review): the first cut **holds a static ARP and
   moves only (ZTD, clk)** — that directly excites the null, which is the
   whole point; add kinematic truth later.
+
+## ⚠ The co-inverting plant — a simulator that cannot detect a sign error
+
+**Reported by BBGresearch 2026-12-20, from a live instance on their own
+bench.**  Their `bbgld_remote` control law had `S = -1` built in, steering the
+clock the wrong way for an entire run — **and its selftest passed**, because the
+selftest's *simulated plant* carried the same inversion.  Controller error times
+plant error equals no error: the loop converged in simulation and diverged in
+reality.
+
+This is the simulator form of a failure this project hit the same week in a
+different guise (`docs/igc-kernel-patches.md`: a verification checklist that
+passed by reading a source tree the system was not using).  **A check that
+structurally cannot fail reports health indefinitely**, and both instances were
+found only by comparing the check against the thing it claimed to describe.
+
+**The general hazard:** when a rig's plant model takes its sign convention
+*from the controller's code* rather than from physics, a sign error cancels and
+the rig certifies it.  The more the simulator is written to "match" the
+implementation, the less it can detect.
+
+**Checked against our two rigs 2026-12-20; both are immune, for two different
+and worth-knowing reasons:**
+
+- **`test_dt_rx_servo_sign.py` — no plant to invert.**  It asserts the *sign of
+  the output command* against physics stated in the test ("sustained positive
+  `dt_rx` (DO fast) must produce a NEGATIVE actuator command"), using a mock
+  actuator that only **records**.  With no simulated response there is no
+  second sign convention to co-invert.
+- **`servo_sim` — the plant's sign is pinned to a physical definition.**
+  `TruthState.phi_do` is documented as *DO phase **lateness** vs GPS*, and
+  `_step_truth` integrates `phi_do += -(f_do + actuator_gain_true*adjfine)*dt`.
+  That minus sign follows from what lateness *means* — a DO running fast gets
+  less late — not from what the servo does.  A controller sign flip therefore
+  becomes positive feedback, and the pass/fail gates are **absolute**
+  (`locked()` on RMS lateness, `diverged()` on |φ_do| > 1e5 ns), so it fails
+  loudly rather than converging to a mirrored answer.
+
+**The rule to keep:** a rig's plant must derive its signs from the *physical
+definitions of its state variables*, and its gates must be **absolute** rather
+than "did the loop converge".  Convergence is exactly the thing a co-inverted
+pair still achieves.  `actuator_gain_true` can be set negative to model an
+inverted actuator deliberately — that is a knob, which is fine; the hazard is
+an inversion nobody chose.
