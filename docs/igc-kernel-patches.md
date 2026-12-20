@@ -194,6 +194,46 @@ that runs PHC discipline + ptp4l.
 >   real one, with the ASPM condition, before it runs on TimeHat — **confirm
 >   both at that point** rather than carrying today's reading forward.
 >
+> ## ⏱ 2026-12-20 02:24:39Z — the adjfine window OPENED.  Baseline for reading a hang.
+>
+> `bbgld` took its one PHC step at **02:24:39Z** and went to REMOTE mode, which
+> steers **frequency only**.  So from that instant the race's **adjfine side is
+> being driven** on TimeHat, at ~1 write / 300 s, with ASPM off.  This is the
+> window the preceding notes anticipated; it is **not** the closing test (no
+> ptp4l, so the TX-timestamping side is still absent).
+>
+> **Exposure clock.**  At 300 s per write that is ~288 writes/day, so one
+> *old-MTBF-equivalent* of adjfine exposure (≈ 2,640 writes) accrues around
+> **2026-12-29**.  Before then, "no hang yet" carries almost no weight — see
+> the 300× arithmetic above.
+>
+> **Our own baseline at window-open, read independently of BBGresearch's
+> (so a later hang can be read against something):**
+>
+> ```
+> boot_id            fd7a265a-09b7     unchanged since 12-19 -> genuine continuity, no watchdog reboot
+> uptime             2 days 3 h 26 min
+> i226 link/l1_aspm  0                 ASPM still OFF (Hardy's state, intact)
+> Tx Unit Hang       0
+> Reset adapter      0
+> Tx timestamp timeout 0
+> oom-killer lines   6                 <-- PRE-WINDOW COUNT.  See below.
+> eth1 carrier_changes 2               boot only
+> edge_check_delay_us 20               Patch 1 present and loaded
+> /dev/ptp0 holders  2012, 44691, 44731   all BBGresearch's; nothing of ours
+> peppar-fix.service not-found         nothing of ours on this host
+> ```
+>
+> **The `oom-killer = 6` line is the one that earns its place.**  BBGresearch
+> warned that memory thrash on this host looks like a hang from outside, and
+> six such events are *already in the log* from before the window opened.
+> Without a pre-window count, a later "there are oom-killer lines" observation
+> would be unfalsifiable — it would be true whether or not anything new had
+> happened.  **Any post-window investigation must compare against 6, not
+> against zero**, and must check timestamps rather than counts alone.
+>
+> ---
+>
 > **⚠ Two ways a NON-wedge will look like a wedge on this bench — check both
 > before reading any hang.**  Reported by BBGresearch 2026-12-18 15:37Z, and
 > the first one is their observation, not ours.
