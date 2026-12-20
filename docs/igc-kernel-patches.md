@@ -241,6 +241,20 @@ that runs PHC discipline + ptp4l.
 > `bbg-eth1watch` (every 60 s, change-triggered, to persistent disk with
 > REALTIME stamps) logs these; verified active and writing.
 >
+> **Where the evidence will be, if it fires.**  A change line moving any of the
+> four is tagged `FINGERPRINT[<names>]` in that log **and** mirrored to the
+> journal at `daemon.warning`, so it lands beside the dmesg line it mirrors:
+>
+> ```
+> journalctl -t bbg-eth1watch -p warning        # on TimeHat
+> ```
+>
+> `skipped`-without-`timeouts` carries its own tag (contention, not loss).
+> Note the log holds **two `FULL start` lines on the same boot** — the collector
+> was reinstalled at ~02:35Z — which is **not** a reboot; the `boot_id` on each
+> line is what separates those two cases, and NIC counters carry across a
+> collector restart because they belong to the NIC, not the logger.
+>
 > **The stats read does not perturb the race.**  Checked against the source the
 > running module was built from: `igc_update_stats()` — the `ethtool -S` path —
 > takes **only `rcu_read_lock()`**, while the PTP paths take `tmreg_lock` and
