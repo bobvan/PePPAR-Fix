@@ -952,6 +952,43 @@ from serial port Y, we log `time.monotonic()`.  These monotonic
 timestamps are the **sole** basis for correlating events across
 streams.
 
+#### `CLOCK_MONOTONIC` is monotonic, but its RATE is not yours
+
+Worth stating because the section above reads as a stronger guarantee than
+Linux gives: `CLOCK_MONOTONIC` never steps backward, but its **frequency is
+slewed by `adjtimex`** — it inherits whatever disciplines the system clock
+(NTP, `ntpd`, `systemd-timesyncd`, `chrony`).  Only **`CLOCK_MONOTONIC_RAW`**
+is immune to that steering.  This codebase calls `time.monotonic()` (i.e.
+`CLOCK_MONOTONIC`) in ~260 places and `CLOCK_MONOTONIC_RAW` in none.
+
+**This does not affect correlation, and here is the arithmetic rather than an
+assurance.**  Matching happens over windows of about a second (the TICC match
+window is ≈ 0.95 s) against millisecond-scale tolerances:
+
+| rate error | over 0.95 s | over 1 min | over 1 h |
+|---|---|---|---|
+| 2.148 ppm (a real instance, below) | 2.0 µs | 129 µs | 7.7 ms |
+| 100 ppm (worse than NTP should ever steer) | 95 µs | 6.0 ms | 360 ms |
+
+So even a pathological steer is ~95 µs across a match window — four orders
+inside the tolerance.  **Event matching over short windows is safe and needs no
+change.**
+
+**Where it would bite:** using a `CLOCK_MONOTONIC` delta as a *frequency*
+reference, or across long intervals.  At 2 ppm an hour's elapsed time is wrong
+by 7.7 ms; a ppb-level frequency estimate taken against it is meaningless.
+Nothing does this today — the servo measures the DO against GNSS epochs, not
+against monotonic deltas, and TD-CP's 5–10 ps per-epoch precision likewise
+comes from GNSS epochs.  **If anything ever needs a host-local rate reference,
+use `CLOCK_MONOTONIC_RAW` and say so at the call site.**
+
+*Real instance:* on TimeHat 2026-12-20, `ntpd`'s first start zeroed the kernel
+frequency (which had been 140769, i.e. **+2.148 ppm**), so `CLOCK_MONOTONIC`'s
+rate was off by that much for the six minutes 01:03–01:09Z until BBGresearch
+restored it.  Reported by them unprompted, with the magnitude; under 1 ms of
+accumulated time.  Note also that **`ntpd` re-zeroes it on every start**, which
+is a property of the host, not of that one install.
+
 ### Establishing and maintaining the relationship
 
 At startup, during CPU starvation, or during network congestion,
