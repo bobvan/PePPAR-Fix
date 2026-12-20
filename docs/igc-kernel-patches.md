@@ -789,7 +789,7 @@ sudo journalctl -u ptp4l --since "1 hour ago" | grep -c FAULTY
 | 2026-04-14 | TimeHat | 1,266 Tx timestamp timeouts over 18h; ptp4l MASTER→FAULTY loop every 24s; AntPosEstThread correlation gate stall | adjfine race — ppsfix installed but adjfine patch never applied to ppsfix source tree | Applied adjfine patch to ppsfix tree (this fix) |
 | 2026-04-15 | TimeHat | TX timestamp timeouts resume 44 min after boot despite v3 patch; EXTTS wedges; ptp4l MASTER→FAULTY every 24s; no adjfine running at time of first timeout cascade | **Not the adjfine race.** v3 patch protects adjfine but the TSYNCTXCTL stranding failure cascades: one stranded slot during adjfine sits for 15s, during which ptp4l TX attempts also strand, wedging the subsystem permanently. Once wedged, every subsequent TX timestamp fails even without adjfine. See "Patch 2 limitations" below. | Investigation ongoing |
 
-## ⚠ Patch 2 on the rebased lineage — unresolved, and the checklist was hiding it
+## ✅ Patch 2 on the rebased lineage — RESOLVED 2026-12-20: it is ABSENT, and the builder is why
 
 **Found 2026-12-19 while verifying TimeHat after an unrelated package install.**
 Two separate problems, one of which manufactured confidence in the other.
@@ -830,12 +830,62 @@ with **either**:
 - *(a real gap)* Patch 2 was dropped in the rebase and the primary i226 host
   has been running without it.
 
-**These are distinguishable by reading the restored upstream hunk against
-`drivers/igc-ppsfix/`, which is desk work needing no hardware.**  Until someone
-does it, do not claim either, and **do not quote "both patches deployed" for any
-6.18 host.**  No driver change is proposed here: TimeHat is BBGresearch's for
-the cold start and is not running PHC discipline, so there is no live exposure
-— which makes this the right moment to have found it rather than the wrong one.
+### Resolution — it is the second case.  Patch 2 is absent.
+
+Settled 2026-12-20 by reading the live tree against the patch.  **The benign
+reading is dead**: `igc_ptp_adjfine_i225()` still exists in the live tree, at
+the same line the patch targets, and its TIMINCA write is **bare**:
+
+```c
+/* /usr/src/igc-6.18.50-ppsfix.2/src/igc_ptp.c -- THE RUNNING MODULE */
+    inca = rate & INCVALUE_MASK;
+    if (neg_adj)
+        inca |= ISGN;
+
+    wr32(IGC_TIMINCA, inca);      /* <-- bare: no tmreg_lock, no TSYNCTXCTL */
+
+    return 0;
+```
+
+That is byte-for-byte stock upstream.  The 6.12 snapshot tree, by contrast,
+carries all six lines of the v3 fix.  Upstream did **not** restructure the
+frequency path and nothing supersedes Patch 2 here — **the running igc on
+TimeHat has Patch 1 (ppsfix) only.**
+
+**Root cause: the builder changed, and the new one never knew about Patch 2.**
+Not a merge conflict, not a dropped hunk.
+
+| builder | applies | used for |
+|---|---|---|
+| `drivers/igc-timehat-edge*/build-and-install.sh` | ppsfix **+ `adjfine-fix`** | the 6.12 snapshot lineage |
+| **`drivers/igc-ppsfix/rebase.sh`** | **ppsfix only** — zero `TSYNCTXCTL` references anywhere in that directory | **the 6.18 rebased lineage (live)** |
+
+**The remedy needs no porting.**  Dry-run against the live tree: *"Hunk #1
+succeeded at 65 (offset 2 lines)"*, exit 0 — **`0003-igc-disable-tx-tstamp-
+around-timinca.patch` still applies cleanly to 6.18.50.**  What is missing is
+an apply step in `rebase.sh`, plus a DKMS rebuild.  **Not done here**: that is
+a driver change on a host BBGresearch is mid-experiment on, so it is Bob's
+call and theirs to schedule.  Only the dry run was executed.
+
+**Two things this does NOT mean — read before acting:**
+
+- **Patch 2's absence is not the wedge's cause.**  This document's own
+  2026-04-15 limitation note records that v3 *reduces but does not eliminate*
+  the failure: the ~44 min MTBF was measured **with Patch 2 applied**.  So its
+  absence explains no past wedge.  What it does mean is that the TIMINCA
+  corruption race is now **entirely unmitigated**, which is a worse exposure
+  than the documented post-Patch-2 state, not the same one.
+- **The 9-vs-12 detector was right all along.**  The live tree reads 9, which
+  the detector's own criterion calls ppsfix-only — correct.  Only the
+  checklist's hardcoded *path* was wrong, and it pointed at the one tree that
+  passes.  Fixing the path is what exposed the true state: **a correct detector
+  aimed at the wrong file reports health indefinitely.**
+
+**Consequence for the wedge data.**  6.12 runs (Patch 2 present) and 6.18 runs
+(absent) are different experiments on this axis too — the concrete content of
+the lineage note's "must not be pooled," and a second reason beyond the
+restored upstream workaround.  **Do not quote "both patches deployed" for any
+6.18 host.**
 
 ## Old / stale DKMS trees
 
