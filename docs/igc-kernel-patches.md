@@ -224,6 +224,30 @@ that runs PHC discipline + ptp4l.
 > peppar-fix.service not-found         nothing of ours on this host
 > ```
 >
+> **The four counters that ARE the fingerprint, all zero at window-open
+> (02:32:02Z, same boot_id):**
+>
+> ```
+> tx_timeout_count      0     <- the TX unit hang / reset cascade
+> tx_hwtstamp_timeouts  0     <- THE wedge counter: a TX timestamp never came back
+> tx_hwtstamp_skipped   0     <- a timestamp request dropped because one was in flight
+> rx_hwtstamp_cleared   0
+> ```
+>
+> `tx_hwtstamp_timeouts` is the one to watch: it is the ethtool-visible form of
+> the "Tx timestamp timeout" dmesg line this whole document is about.  Recording
+> the zeros matters for the same reason the oom-killer count does — a later
+> non-zero reading means nothing without a pre-window value.  BBGresearch's
+> `bbg-eth1watch` (every 60 s, change-triggered, to persistent disk with
+> REALTIME stamps) logs these; verified active and writing.
+>
+> **The stats read does not perturb the race.**  Checked against the source the
+> running module was built from: `igc_update_stats()` — the `ethtool -S` path —
+> takes **only `rcu_read_lock()`**, while the PTP paths take `tmreg_lock` and
+> `ptp_tx_lock`.  Intersection of the two lock sets is **empty**, so there is no
+> contention mechanism between a stats read and either adjfine or TX
+> timestamping.
+
 > **⚠ "TimeHat goes dark" is NOT the wedge signal — it is evidence AGAINST it.**
 > Verified 2026-12-20: eth1 is **not** TimeHat's only network.  `wlan0`
 > (10.168.61.x, driver **`brcmfmac`**) is up, holds the **default route**, and
