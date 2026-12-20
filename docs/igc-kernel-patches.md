@@ -194,6 +194,33 @@ that runs PHC discipline + ptp4l.
 >   real one, with the ASPM condition, before it runs on TimeHat — **confirm
 >   both at that point** rather than carrying today's reading forward.
 >
+> ## Run 3 provenance — a blind exposure, ours, recorded here because it is provenance
+>
+> Run 3's blind ran 20:33:39Z → 00:33:39Z on 2026-12-20.  **At ~20:40–20:43Z,
+> inside that window, this project ran `PTP_SYS_OFFSET_EXTENDED` against
+> TimeHat's PHC** — testing it as a replacement for BBGresearch's userspace
+> sandwich — and the output included PHC − `CLOCK_REALTIME`, which is precisely
+> the quantity their blind forbade forming.  The ioctl pairs with REALTIME **by
+> default**; the clock base lives in `rsv` and was left zeroed.
+>
+> BBGresearch's judgment, recorded in their run record: **a blind exposure
+> outside the hive, not a perturbation** — the read changed nothing, and their
+> cold start never reads REALTIME.  Their lead and agents remain blind and the
+> run continued.  **The value is withheld permanently at their instruction**, from
+> them included; it is not in this repo, must not be restated, and must not be
+> reasoned from.  Scoring uses their sealed file and truth, so it is not needed.
+>
+> **Why this belongs in a technical document rather than only in an apology:**
+> if run 3 is ever cited as evidence, this is part of its provenance, and a
+> reader deserves to know an outside party saw a blinded quantity mid-run.
+> Whether run 3 is re-sealed is Bob's call.
+>
+> The transferable lesson is in memory as
+> `feedback_readonly_probe_can_break_a_blind`: **read-only guarantees you did
+> not perturb, never that you did not reveal.**  On a host someone else is
+> mid-experiment on, the probe's *output* is the hazard, and an API default you
+> did not choose is the one that leaks.
+>
 > ## Run 2 blind 18:05:42Z → 19:05:42Z — also clean.  Changes nothing.
 >
 > Endpoint read 19:05:50Z, `bbgld` **still running in REMOTE** (unblinded), so
