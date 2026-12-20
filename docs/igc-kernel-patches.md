@@ -570,11 +570,17 @@ cat /sys/module/igc/srcversion
 cat /sys/module/igc/parameters/edge_check_delay_us
 # Expected: "20" — if missing, ppsfix is NOT installed.
 
-# 3. Confirm adjfine patch (TSYNCTXCTL in adjfine)
-sudo grep -c TSYNCTXCTL /usr/src/igc-6.12.0-ppsfix.1/src/igc_ptp.c
-# Expected: 12+ — if 9, adjfine patch is NOT applied.
-# (This checks the DKMS source; it implies the built module has it,
-# but only if DKMS was rebuilt after patching.)
+# 3. Confirm adjfine patch — IN THE TREE ACTUALLY IN USE, not a hardcoded one.
+#    Derive the live tree; do NOT paste a version number here (see the
+#    false-pass note below for what hardcoding cost us).
+LIVE=$(sudo dkms status | awk -F'[/,]' -v k="$(uname -r)" '/installed/ && $3 ~ k {print $2; exit}')
+echo "live tree: /usr/src/igc-$LIVE"
+#    Scope the marker to the adjfine function; a whole-file count is not evidence
+#    about that code path.
+sudo awk '/igc_ptp_adjfine/,/^}/' /usr/src/igc-$LIVE/src/igc_ptp.c | grep -c TSYNCTXCTL
+# Expected: 3 on the 6.12 SNAPSHOT lineage.  On the 6.18 REBASED lineage this
+# reads 0 — which is an OPEN QUESTION, not a pass and not a confirmed fault.
+# See "Patch 2 on the rebased lineage" below before acting on it.
 
 # 4. Runtime confirmation: no TX timestamp timeouts
 sudo dmesg | grep -c "Tx timestamp timeout"
@@ -593,6 +599,54 @@ sudo journalctl -u ptp4l --since "1 hour ago" | grep -c FAULTY
 | 2026-04-07 | MadHat | Dual-edge EXTTS, servo demands 3 Mppb | Missing ppsfix (Patch 1) | Installed ppsfix DKMS |
 | 2026-04-14 | TimeHat | 1,266 Tx timestamp timeouts over 18h; ptp4l MASTER→FAULTY loop every 24s; AntPosEstThread correlation gate stall | adjfine race — ppsfix installed but adjfine patch never applied to ppsfix source tree | Applied adjfine patch to ppsfix tree (this fix) |
 | 2026-04-15 | TimeHat | TX timestamp timeouts resume 44 min after boot despite v3 patch; EXTTS wedges; ptp4l MASTER→FAULTY every 24s; no adjfine running at time of first timeout cascade | **Not the adjfine race.** v3 patch protects adjfine but the TSYNCTXCTL stranding failure cascades: one stranded slot during adjfine sits for 15s, during which ptp4l TX attempts also strand, wedging the subsystem permanently. Once wedged, every subsequent TX timestamp fails even without adjfine. See "Patch 2 limitations" below. | Investigation ongoing |
+
+## ⚠ Patch 2 on the rebased lineage — unresolved, and the checklist was hiding it
+
+**Found 2026-12-19 while verifying TimeHat after an unrelated package install.**
+Two separate problems, one of which manufactured confidence in the other.
+
+**The checklist gave a false pass.**  Step 3 used to hardcode
+`/usr/src/igc-6.12.0-ppsfix.1/src/igc_ptp.c` and expect 12+.  On TimeHat that
+path reads **12** and passes — but it is the tree for kernel **6.12.75**, which
+is not running.  The live module is built from **`igc-6.18.50-ppsfix.2`**
+(`modinfo -n igc` → `/lib/modules/6.18.50+rpt-rpi-2712/updates/dkms/igc.ko.xz`),
+and that tree reads **9**, which the checklist's own criterion calls "adjfine
+patch is NOT applied".  **A verification step that passes by reading a file the
+system is not using is worse than no verification step** — it produces a
+confident wrong answer, which is the failure mode this document has already
+suffered four times.  Step 3 now derives the live tree instead.
+
+**What is actually in the live tree.**  Scoped to the function rather than the
+whole file:
+
+| DKMS tree | lineage | kernel | `TSYNCTXCTL` inside `igc_ptp_adjfine` |
+|---|---|---|---|
+| `igc-6.12.0-ppsfix.1` | snapshot | 6.12.75 (not running) | **3** |
+| `igc-6.18.34-ppsfix.1` | rebased | 6.18.50 (built, not installed) | 0 |
+| **`igc-6.18.50-ppsfix.2`** | **rebased** | **6.18.50 (LIVE)** | **0** |
+
+So **Patch 2's writes are not in the adjfine path of the running module.**
+Patch 1 *is* present and loaded — `edge_check_delay_us` reads 20, srcversion
+`9DF4A8992EB645E54F3E2C4`, and `Tx timestamp timeout` count is 0.
+
+**Why this is an open question and not yet a bug report.**  The lineage note in
+the 6.18.50 section records that the snapshot approach had *reverted* an
+upstream **TX-timestamp interrupt hardware-bug workaround sitting in the same
+code path as Patch 2**, and that `rebase.sh` restores it.  So 0 is consistent
+with **either**:
+
+- *(benign)* the restored upstream workaround supersedes Patch 2 on 6.18, and
+  this document's blanket "both patches must be applied together" is simply
+  stale for the rebased lineage; **or**
+- *(a real gap)* Patch 2 was dropped in the rebase and the primary i226 host
+  has been running without it.
+
+**These are distinguishable by reading the restored upstream hunk against
+`drivers/igc-ppsfix/`, which is desk work needing no hardware.**  Until someone
+does it, do not claim either, and **do not quote "both patches deployed" for any
+6.18 host.**  No driver change is proposed here: TimeHat is BBGresearch's for
+the cold start and is not running PHC discipline, so there is no live exposure
+— which makes this the right moment to have found it rather than the wrong one.
 
 ## Old / stale DKMS trees
 
