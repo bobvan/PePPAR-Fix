@@ -194,12 +194,62 @@ that runs PHC discipline + ptp4l.
 >   real one, with the ASPM condition, before it runs on TimeHat — **confirm
 >   both at that point** rather than carrying today's reading forward.
 >
+> ## ⛔ Why NO run of this shape can test the wedge — write count is the wrong metric
+>
+> Established 2026-12-20, after two successive corrections to this document's
+> own exposure arithmetic.  **Stop tallying adjfine writes toward the 2,640
+> figure.  The tally cannot reach a conclusion, and a large clean tally would
+> be read as refutation when it is not evidence at all.**
+>
+> **Measured rates:**
+>
+> | configuration | adjfine rate | outcome |
+> |---|---|---|
+> | original wedge config (1 Hz ticker + concurrent ptp4l) | **3,600 /h** | wedged at ~44 min ≈ 2,640 writes |
+> | `bbgld` REMOTE, run 1 (14 writes in 15.24 h) | **0.92 /h** | clean |
+> | `bbgld` REMOTE, BBGresearch's best case | ~12 /h | — |
+>
+> That is a **~3,900× lower rate** than the configuration that wedged.  Reaching
+> 2,640 writes at run 1's observed rate would take **120 days of steering**; at
+> the best-case 12/h, 9.2 days.
+>
+> **But the write count is not the exposure variable, and this is the load-bearing
+> point.**  The documented trigger is a **race** — 1 Hz adjfine *concurrent with*
+> 1 Hz ptp4l sync. A race fires on **coincidence**, so its probability scales
+> with the **product** of the two rates, not with either one's total.  Here:
+>
+> - the adjfine rate is ~3,900× lower, **and**
+> - **ptp4l is not running at all**, so the TX-timestamping rate is **zero**.
+>
+> **Zero times anything is zero.**  No accumulation of `bbgld` writes, over any
+> number of runs of any length, approximates the condition under test — not
+> because the runs are short, but because one of the two colliding parties is
+> absent. This is why these runs were called "not the closing test" from the
+> start; what is new is that it is now quantitative, and that the
+> write-tallying frame this document introduced one revision earlier was itself
+> misleading.
+>
+> **What the runs ARE good for:** they exercise `adjfine` on a patched igc with
+> ASPM off and confirm the driver survives ordinary steering — worth having,
+> and the instrumentation built around them is reusable. **The closing test
+> remains `tools/igc_tx_timeout_repro.py` under production config (1 Hz adjfine
+> + concurrent ptp4l) past the old MTBF.** That needs the i226 back and is
+> Bob's call.
+>
 > ## ✅ Run 1 closed 2026-12-20 17:38:59Z — clean, and worth ~7% of one MTBF
 >
 > `bbgld` was stopped at **17:38:59Z**, closing the first exposure interval.
 > Bob asked for a second cold-start run instead of the handback, so TimeHat
-> stays with BBGresearch.  **Run 1 was 15 h 14 m 20 s = ~183 adjfine writes at
-> the 300 s cadence — 6.9% of one old-MTBF-equivalent.**
+> stays with BBGresearch.  **Run 1 was 15 h 14 m 20 s and — per `bbgld`'s own
+> event log — exactly 14 adjfine writes: 8 steer + 6 holdover entry.  The step
+> was `ADJ_SETOFFSET`, which is not adjfine.**
+>
+> *Corrected from this document's own first estimate of ~183.*  That came from
+> multiplying elapsed time by the 300 s cadence — but **in REMOTE `bbgld`
+> writes once per ACCEPTED DECISION, not on a timer.**  Carrying a cadence past
+> the mode that produced it is the precise trap flagged twice above, committed
+> here a third time, in the very commit that set out to correct the exposure
+> model.  Corrected by BBGresearch from their event log.
 >
 > End-of-run-1 snapshot, taken before run 2 could mix into it (the counters are
 > the NIC's and carry across a bbgld or collector restart):
@@ -220,7 +270,7 @@ that runs PHC discipline + ptp4l.
 > below of "one MTBF-equivalent around 2026-12-29" assumed *continuous* running.
 > `bbgld` stops between runs, so exposure accrues **only while it is in REMOTE
 > mode steering frequency**.  Track **accumulated adjfine writes across runs**,
-> not elapsed days.  **Running total: ~183.**
+> not elapsed days.  **Running total: 14.**
 >
 > **⚠ Three journal warnings are TEST ARTIFACTS, not events.**
 > `journalctl -t bbg-eth1watch -p warning` returns **3** lines, from
@@ -241,10 +291,10 @@ that runs PHC discipline + ptp4l.
 > window the preceding notes anticipated; it is **not** the closing test (no
 > ptp4l, so the TX-timestamping side is still absent).
 >
-> **Exposure clock.**  At 300 s per write that is ~288 writes/day, so one
-> *old-MTBF-equivalent* of adjfine exposure (≈ 2,640 writes) accrues around
-> **2026-12-29**.  Before then, "no hang yet" carries almost no weight — see
-> the 300× arithmetic above.
+> **Exposure clock — superseded twice; read the “why no run of this shape can
+> test it” block above the run-1 entry instead.**  The original calendar
+> projection (~288 writes/day ⇒ 2026-12-29) assumed a timer that REMOTE mode
+> does not use.
 >
 > **Our own baseline at window-open, read independently of BBGresearch's
 > (so a later hang can be read against something):**
