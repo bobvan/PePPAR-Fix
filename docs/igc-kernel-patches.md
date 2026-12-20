@@ -224,6 +224,28 @@ that runs PHC discipline + ptp4l.
 > peppar-fix.service not-found         nothing of ours on this host
 > ```
 >
+> **⚠ "TimeHat goes dark" is NOT the wedge signal — it is evidence AGAINST it.**
+> Verified 2026-12-20: eth1 is **not** TimeHat's only network.  `wlan0`
+> (10.168.61.x, driver **`brcmfmac`**) is up, holds the **default route**, and
+> carries Tailscale — every check in this document was read over it, arriving on
+> 100.114.84.60, while eth1 (driver **`igc`**, 10.168.13.26) did PTP work.
+> `sshd` listens on 0.0.0.0.  Two consequences, in opposite directions:
+>
+> - **False negative:** a real eth1 wedge **will not** make the host
+>   unreachable.  igc can hang while the host stays perfectly responsive over
+>   Tailscale.  **Waiting for the host to go dark means missing the event.**
+>   `ethtool -S eth1` stays collectable remotely throughout — which is good
+>   news for diagnosis, and the reason the hand-off plan works at all.
+> - **False positive, the dangerous one:** if TimeHat *does* go dark, that is
+>   evidence **against** this wedge, because a fault in `igc` cannot take
+>   `brcmfmac` down with it.  Dark ⇒ power, kernel panic, OOM-triggered reboot
+>   or an AP/WiFi problem.  Calling darkness "the wedge" would be the
+>   masquerade warned about below, inverted.
+>
+> `/var/log/journal` is persistent, so evidence survives a reboot.  Nothing
+> currently snapshots eth1 counters locally (no bbg timers, no collector), so
+> *when* counters moved would have to be reconstructed.
+>
 > **The `oom-killer = 6` line is the one that earns its place.**  BBGresearch
 > warned that memory thrash on this host looks like a hang from outside, and
 > six such events are *already in the log* from before the window opened.
