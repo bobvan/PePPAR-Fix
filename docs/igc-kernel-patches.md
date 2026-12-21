@@ -228,6 +228,29 @@ that runs PHC discipline + ptp4l.
 > `igc/6.18.50-ppsfix.2-tsicr.1`.  Control on plain ppsfix.2 died **3 times in
 > 16.4 min** with the PHC held in the race zone, TSICR `0x00000e29` every time.
 >
+> ## Why our own diagnostics could never see this — and the one-look rule
+>
+> Checked here against `drivers/igc-timehat-edge-6.18/intel-igc-ppsfix/src/igc_ethtool.c`:
+> **`igc_ethtool_get_regs` dumps none of TSICR, AUXSTMP or TSAUXC.**  The list is
+> CTRL/STATUS/CTRL_EXT, the EI* interrupt set, ring registers, RAL/RAH and flow
+> control — it reads `EIMS`/`EIMC`/`EICS` but **not even `EICR`**.
+>
+> Two consequences:
+>
+> - **`ethtool -d` is safe to run first on a live igc host.**  TSICR is
+>   read-to-clear, so a dump that touched it would silently eat a pending
+>   timestamp; it doesn't.  (It is also why `ethtool-d.txt` carries MAC
+>   addresses — `IGC_RAL`/`IGC_RAH` — and must stay out of this public tree.)
+> - **The wedge is invisible to the standard register dump.**  The obvious
+>   diagnostic cannot see the fault, which is a large part of why it survived
+>   undiagnosed here for months.
+>
+> **⚠ The one-look rule.**  The read that *diagnoses* the latch is the same read
+> that *cures* it.  There is no confirming re-read: **the first TSICR read is the
+> only observation that will ever exist**, and if it isn't captured, the evidence
+> is gone for that occurrence.  The instinct on seeing a surprising register
+> value is to read it again — here that instinct destroys the only datum.
+>
 > ## ⚠ A second, independent bug — in OUR Patch 1, on EXTTS channel 1
 >
 > Found by BBGresearch while writing the TSICR fix; **confirmed here against our
