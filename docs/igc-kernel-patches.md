@@ -194,6 +194,79 @@ that runs PHC discipline + ptp4l.
 >   real one, with the ASPM condition, before it runs on TimeHat — **confirm
 >   both at that point** rather than carrying today's reading forward.
 >
+> # 🚨 2026-12-21 — BBGresearch root-caused the time-sync interrupt death, and it may be OUR wedge
+>
+> **The most important entry in this document.**  Measured by the BBGresearch
+> hive (Caleb, Hardy, the lead) on TimeHat, on **our** `igc/6.18.50-ppsfix.2`
+> build (srcversion `9DF4A8992EB645E54F3E2C4`).  Not our work; recorded here
+> because it bears directly on a fault this project has chased for months.
+>
+> **Trigger (measured):** the patched TT0 PPS toggle and an EXTTS edge arriving
+> **one handler latency apart**.  Deaths at E (PHC − lab PPS) of **+3.70 µs** and
+> **−3.63 µs** with ASPM L1 off, and **−7.48 µs** with L1 on.  The interrupt runs
+> 4/s when the two edges are separate and 3/s when they merge into one
+> (|E| ≤ 2.8 µs); **the deaths come at the boundary between those regimes.**
+>
+> **State when dead** — and the vector is *not* masked, which is why nothing logs:
+>
+> ```
+> EIMS bit 0 set, EICR 0, kernel irq not disabled   <- vector healthy
+> TSIM   0x2a          intact
+> TSICR  0x00000e29    TT0 + AUTT0 pending, + SYS_WRAP and bits 9-11 (unnamed)
+> TSAUXC 0x3a0         EN_TT0 cleared (fired, never re-armed), AUTT0 latched, AUXSTMP0 unread
+> ```
+>
+> **Mechanism (their [D]):** `igc_tsync_interrupt` does a **single read-to-clear**
+> of TSICR.  A cause setting in that same cycle leaves TSICR **non-zero without
+> ever passing through zero**, so the hardware raises no further interrupt — ever.
+>
+> **Recovery with NO reload**, verified: one 32-bit read of **TSICR (0xB66C)**,
+> then one each of **AUXSTMPL0/H0 (0xB65C/0xB660)**.  The vector resumed at once.
+> TT0 then needs re-arming (re-establishing the PEROUT did it).
+>
+> **Their fix:** re-read TSICR until `(TSICR & TSIM) == 0`.  Shipped as
+> `igc/6.18.50-ppsfix.2-tsicr.1`.  Control on plain ppsfix.2 died **3 times in
+> 16.4 min** with the PHC held in the race zone, TSICR `0x00000e29` every time.
+>
+> ## Why this probably IS our wedge — and the one thing not yet shown
+>
+> `TSIM = 0x2a` decomposes as **BIT(1) | BIT(3) | BIT(5) = TXTS | TT0 | AUTT0**
+> (verified independently here).  **TX timestamping shares the same read-to-clear
+> register**, so a TXTS cause can be stranded by the identical race — after which
+> *every* time-sync cause is dead, **EXTTS included**, until TSICR and AUXSTMP are
+> read.  That is exactly this document's long-standing description: *TX timestamp
+> timeout, then EXTTS dead, and it stays dead until the driver is reloaded.*
+>
+> **Be precise about evidence strength.**  In the observed deaths **bit 1 (TXTS)
+> is NOT set** — TT0/AUTT0 stranded it.  The TXTS route is **derived from shared
+> register structure, not yet observed**.  So: mechanism measured, our-wedge
+> application plausible and unconfirmed.  Do not write it up as proven.
+>
+> ## What this forces us to reconsider about Patch 2
+>
+> | | addresses |
+> |---|---|
+> | **Patch 2** | TIMINCA corruption during `adjfine` (TSYNCTXCTL disable window) |
+> | **This bug** | TSICR read-to-clear latch — **no TIMINCA involvement at all** |
+>
+> **Different faults.**  Which would explain the thing this document has recorded
+> since 2026-04-15 without an explanation: that v3 *reduces but does not
+> eliminate* the failure, and that the **~44 min MTBF persisted with Patch 2
+> applied**.  If the dominant mechanism is the TSICR latch, Patch 2 was treating
+> a real but secondary fault, and the campaign's central puzzle — "why didn't
+> the fix fix it?" — has a candidate answer that is not about `adjfine` at all.
+>
+> **The test to run on our next wedge, BEFORE any reload** (their recipe; the
+> one-shot readers are on TimeHat in `~/coldstart-20261217/`):
+>
+> 1. read TSIM/TSAUXC read-only (`tools/tsregs.py` on BBGresearch main);
+> 2. one TSICR read — expect TXTS and/or AUTT0 pending, TSAUXC bit 9 latched;
+> 3. one AUXSTMPL0/H0 read — the vector should resume **with no reload**.
+>
+> **A reload destroys this evidence.**  Reloading has been our standard recovery
+> for months, which is plausibly why we never saw the latch.
+>
+
 > ## Run 3 provenance — a blind exposure, ours, recorded here because it is provenance
 >
 > Run 3's blind ran 20:33:39Z → 00:33:39Z on 2026-12-20.  **At ~20:40–20:43Z,
