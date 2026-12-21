@@ -228,6 +228,45 @@ that runs PHC discipline + ptp4l.
 > `igc/6.18.50-ppsfix.2-tsicr.1`.  Control on plain ppsfix.2 died **3 times in
 > 16.4 min** with the PHC held in the race zone, TSICR `0x00000e29` every time.
 >
+> ## ⚠ A second, independent bug — in OUR Patch 1, on EXTTS channel 1
+>
+> Found by BBGresearch while writing the TSICR fix; **confirmed here against our
+> own source.**  Our edge-check filter (`edge_check_delay_us` /
+> `edge_check_invert`, Patch 1) is implemented **two different ways** in the same
+> function:
+>
+> | channel | on a filtered edge | AUXSTMP read? | result |
+> |---|---|---|---|
+> | **AUTT0** (ch 0) | sets `bool skip_event = true` | **yes, unconditionally** | correct — emits nothing, latch cleared |
+> | **AUTT1** (ch 1) | `return` | **no** | **TSAUXC.AUTT1 stays latched; channel 1 takes no further timestamps** |
+>
+> So channel 0 was written correctly and **channel 1 diverged from it** — a
+> copy-divergence bug of ours, not a flaw in BBGresearch's reasoning.  Their fix
+> replaces the two `return`s with a `skip_event` flag and an unconditional
+> `AUXSTMPL1/H1` read, i.e. **it makes channel 1 match what channel 0 already
+> did.**  That consistency argument is the strongest reason to take it.
+>
+> **Exposure:** only hosts arming **EXTTS on channel 1**.  TimeHat's map
+> (`SDP1 func1 chan0`) uses channel 0, so it was never affected there — which is
+> presumably why months of EXTTS work never tripped it.  Any host that arms
+> channel 1 would latch on its **first filtered edge**.
+>
+> **This one is ours to fix regardless of what happens with the TSICR work.**
+>
+> ## ⚠ The fix is being validated in a configuration we will not ship
+>
+> BBGresearch's phase B runs with **ASPM L1 off**, which is a deliberate held
+> test condition.  Per Bob's decision (their H-SW-13) the **kernel default, L1
+> ON, is the intended state** for these boards, and TimeHat returns to it after
+> its rebuild.  **With L1 on the race zone moves out to |E| ≈ 7.5 µs** (exit
+> latency < 4 µs), so **phase B does not test the fix where production will
+> actually run.**  BBGresearch raised this themselves and are putting it to
+> Caleb and Hardy.  Track it: a pass at L1-off is not a pass at L1-on.
+>
+> *(Corrects an earlier suggestion of mine that ASPM-off be asserted at boot —
+> that would silently undo Bob's H-SW-13 decision.  L1-off on TimeHat today is a
+> test condition, not a target state, and the handback record says so.)*
+>
 > ## Why this probably IS our wedge — and the one thing not yet shown
 >
 > `TSIM = 0x2a` decomposes as **BIT(1) | BIT(3) | BIT(5) = TXTS | TT0 | AUTT0**
