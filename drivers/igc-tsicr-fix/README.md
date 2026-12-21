@@ -49,16 +49,30 @@ via `IGC_RAL`/`IGC_RAH` and must not be committed here).
 
 ## Validation status
 
-| arm | result |
-|---|---|
-| control, plain ppsfix.2, PHC held in the race zone | **3 deaths in 16.4 min**, TSICR `0x00000e29` each time |
-| tsicr.1, 63 min / ~15,000 interrupts | no TSICR warning of any kind |
-| tsicr.1, positive side at ASPM L1 **off** | **0 deaths in 45 min** |
-| tsicr.1 at ASPM L1 **on**, E = −5.5…−9.5 µs | queued 2026-12-21 ~18:45Z |
+| arm | duration | deaths | significance |
+|---|---|---|---|
+| control, plain ppsfix.2, PHC held in the race zone | 7.8 min | **3** | the baseline |
+| tsicr.1, ASPM L1 **off**, same band | 40.8 min | **0** | p = 0.014 |
+| tsicr.1, ASPM L1 **on**, ∣E∣ 6.5–8.5 µs | 42.7 min | **0** | p = 0.061 — **suggestive, not 95 %** |
+| tsicr.1, exit-read zones, both settings | — | **0** | clean |
+| TSICR cap warning | ~55,000 interrupts | **0** | `while (tsicr)` is not misfiring |
 
-**The L1-on arm is the one that matters for us**: per Bob's decision the kernel
-default (L1 on) is the shipping state, and with L1 on the race zone moves out to
-|E| ≈ 7.5 µs.  A pass at L1-off is not a pass at L1-on.
+Their p = 0.014 at L1-off is **conservative**: the naive Poisson figure against a
+0.385/min baseline is 1.5e-7 and the exact conditional test (all 3 events landing
+in the first window) gives 0.0041.  Their L1-on bound of **≤ 0.070 deaths/min** is
+the assumption-free rule of three on 0 events in 42.7 min, confirmed here.  The
+L1-on p must be scaled against the **L1-on** baseline rate, which is sparse — that
+is why 42.7 clean minutes buys only p ≈ 0.06 there and not the near-zero the
+L1-off rate would imply.
+
+**The L1-on merge band is measured**: about 4 µs further out and 1.6× wider than
+at L1 off.
+
+**Read the L1-on row as the one that governs us**: per Bob's H-SW-13 decision the
+kernel default (L1 on) is the shipping state.  The fix is **proven at L1-off and
+only suggested at L1-on** — the mechanism is the same and the band is merely
+shifted outward, but the direct evidence in the shipping configuration does not
+reach 95 %.
 
 ## Open question for upstream
 
