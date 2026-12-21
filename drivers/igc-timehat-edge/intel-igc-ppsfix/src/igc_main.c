@@ -5510,6 +5510,7 @@ static void igc_tsync_interrupt(struct igc_adapter *adapter)
 	}
 
 	if (tsicr & IGC_TSICR_AUTT1) {
+		bool skip_event = false;
 		unsigned int pin = adapter->ts1_pin;
 		unsigned int pin_val = 0;
 
@@ -5525,7 +5526,7 @@ static void igc_tsync_interrupt(struct igc_adapter *adapter)
 
 			/* Normal: rising edge => pin HIGH. Inverted: pin LOW */
 			if (edge_check_invert ? pin_val : !pin_val)
-				return;
+				skip_event = true;
 		}
 
 		if ((adapter->ts1_flags & PTP_FALLING_EDGE) &&
@@ -5537,16 +5538,21 @@ static void igc_tsync_interrupt(struct igc_adapter *adapter)
 
 			/* Normal: falling edge => pin LOW. Inverted: pin HIGH */
 			if (edge_check_invert ? !pin_val : pin_val)
-				return;
+				skip_event = true;
 		}
 
+		/* Read AUXSTMP1 even for a skipped edge: until it is read,
+		 * TSAUXC.AUTT1 stays set and the channel takes no further
+		 * timestamps.  Matches the AUTT0 path above.
+		 */
 		nsec = rd32(IGC_AUXSTMPL1);
 		sec  = rd32(IGC_AUXSTMPH1);
 		event.type = PTP_CLOCK_EXTTS;
 		event.index = 1;
 		event.timestamp = sec * NSEC_PER_SEC + nsec;
 
-		ptp_clock_event(adapter->ptp_clock, &event);
+		if (!skip_event)
+			ptp_clock_event(adapter->ptp_clock, &event);
 	}
 }
 
