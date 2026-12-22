@@ -194,6 +194,36 @@ that runs PHC discipline + ptp4l.
 >   real one, with the ASPM condition, before it runs on TimeHat — **confirm
 >   both at that point** rather than carrying today's reading forward.
 >
+> ## 🧹 Our userspace still defends against v1's `-EBUSY`, which no driver returns
+>
+> Found 2026-12-22 while auditing PHC access patterns.  `ptp_device.write_freq`
+> retries `clock_adjtime` **up to 50 times on `EBUSY`**, 100 µs apart, before
+> raising.  Provenance is unambiguous — `f488ca0` (2026-03-29): *"The igc adjfine
+> TX timestamp fix returns -EBUSY when a TX timestamp is pending... Without this,
+> the servo crashes when ptp4l sends a sync packet during adjfine."*
+>
+> That was **our own v1 upstream patch's behavior**, and **v3 deliberately removed
+> it** (*"v3 doesn't return -EBUSY, so there's no risk of adjfine starvation under
+> TX load"*).  Stock igc never returned it either.  So this loop defends against a
+> kernel behavior that exists in **no driver we ship**, and has been dead code
+> since v3.
+>
+> **Two reasons it is worth more than a cleanup ticket:**
+>
+> 1. **It is evidence for the upstream correction.**  Our v1 proposal did not just
+>    get rejected — it propagated into our userspace, where it outlived the patch
+>    by nine months.  Anyone weighing whether to revise the submission should know
+>    the first attempt left artifacts.
+> 2. **Under the truncation hypothesis it is a hazard, not merely dead.**  Fifty
+>    `clock_adjtime` calls at 100 µs spacing all land inside each other's ~1 ms
+>    late-application windows.  If a TIMINCA write truncates a pending
+>    `ADJ_SETOFFSET` (BBGresearch arm, pending), this loop is a truncation machine
+>    — harmless today only because nothing triggers it.
+>
+> **Do not delete it on this evidence alone**: if any out-of-tree or vendor igc
+> build still carries a v1-derived `-EBUSY`, removing the retry reintroduces the
+> servo crash `f488ca0` fixed.  Check the shipped builds first, then remove.
+>
 > # 🚨 2026-12-21 — BBGresearch root-caused the time-sync interrupt death, and it may be OUR wedge
 >
 > **The most important entry in this document.**  Measured by the BBGresearch
