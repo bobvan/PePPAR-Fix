@@ -5571,10 +5571,10 @@ igc_features_check(struct sk_buff *skb, struct net_device *dev,
 	return features;
 }
 
-static void igc_tsync_interrupt(struct igc_adapter *adapter)
+static void igc_tsync_handle(struct igc_adapter *adapter, u32 tsicr)
 {
 	struct igc_hw *hw = &adapter->hw;
-	u32 tsauxc, sec, nsec, tsicr;
+	u32 tsauxc, sec, nsec;
 	struct ptp_clock_event event;
 	struct timespec64 ts;
 	static const u32 igc_sdp_val[IGC_N_SDP] = {
@@ -5582,7 +5582,6 @@ static void igc_tsync_interrupt(struct igc_adapter *adapter)
 		IGC_CTRL_EXT_SDP2_VAL, IGC_CTRL_EXT_SDP3_VAL,
 	};
 
-	tsicr = rd32(IGC_TSICR);
 
 	if (tsicr & IGC_TSICR_SYS_WRAP) {
 		event.type = PTP_CLOCK_PPS;
@@ -5716,6 +5715,43 @@ static void igc_tsync_interrupt(struct igc_adapter *adapter)
 
 		if (!skip_event)
 			ptp_clock_event(adapter->ptp_clock, &event);
+	}
+}
+
+/* TSICR is read-to-clear, and ICR.TS is raised only when TSICR's internal
+ * value goes from zero to non-zero: it must be cleared before another
+ * ICR.Time_Sync interrupt can be raised.  A cause that sets in the same cycle
+ * as the read is neither returned nor cleared, so TSICR goes from the old
+ * causes straight to that one without passing through zero, and no time-sync
+ * interrupt is ever raised again: target-time outputs stop and AUTTn stays
+ * latched with AUXSTMPn unread.  Observed on i226 with a target-time PPS out
+ * and an EXTTS edge one handler latency apart.  Re-read until TSICR reads
+ * zero, so it always passes through zero before the handler returns.
+ */
+#define IGC_TSICR_MAX_PASSES	8
+
+static void igc_tsync_interrupt(struct igc_adapter *adapter)
+{
+	struct igc_hw *hw = &adapter->hw;
+	unsigned int pass = 0;
+	u32 tsicr = rd32(IGC_TSICR);
+
+	/* Every value read is handled: a read clears what it returns. */
+	while (tsicr) {
+		igc_tsync_handle(adapter, tsicr);
+		tsicr = rd32(IGC_TSICR);
+		if (!tsicr)
+			break;
+		netdev_dbg(adapter->netdev, "TSICR re-read: 0x%08x (pass %u)\n",
+			   tsicr, pass + 1);
+		if (++pass >= IGC_TSICR_MAX_PASSES) {
+			igc_tsync_handle(adapter, tsicr);
+			if (net_ratelimit())
+				netdev_warn(adapter->netdev,
+					    "TSICR non-zero on %u re-reads (last 0x%08x); handled, not re-read: time-sync interrupts may stop\n",
+					    pass, tsicr);
+			break;
+		}
 	}
 }
 

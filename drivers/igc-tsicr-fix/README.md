@@ -1,8 +1,13 @@
 # igc TSICR re-read fix — the time-sync interrupt latch
 
-**Status: NOT wired into any build path.**  Neither `../igc-ppsfix/rebase.sh`
-nor `../igc-timehat-edge*/build-and-install.sh` applies this patch.  Apply it
-deliberately, or wire it in once validation closes (below).
+**Status: WIRED IN** (2026-12-22, Bob's decision).  `../igc-ppsfix/rebase.sh`
+applies it after `ppsfix.patch` and verifies it went in; all three
+`../igc-timehat-edge*/intel-igc-ppsfix/src/` snapshot trees carry it, since
+`build-and-install.sh` `cp -a`'s those into `/usr/src` wholesale.  `rebase.sh`
+now builds `igc/<series>-ppsfix.tsicr.rebased` — the version string changed
+because the module it produces is no longer plain ppsfix.
+
+Nothing auto-deploys: a host changes only when someone deliberately rebuilds.
 
 ## What it fixes
 
@@ -73,6 +78,36 @@ kernel default (L1 on) is the shipping state.  The fix is **proven at L1-off and
 only suggested at L1-on** — the mechanism is the same and the band is merely
 shifted outward, but the direct evidence in the shipping configuration does not
 reach 95 %.
+
+## The evidence, normalized for exposure — why this was taken
+
+Wall-clock minutes understate the result, because the hazard only exists at the
+**boundary** between the separate-interrupt (~40 per 10 s) and merged-interrupt
+(~30 per 10 s) regimes.  Counting boundary crossings in the archived CSVs
+normalizes for how often the fault was actually *presented*:
+
+| build | crossings | deaths | per-crossing hazard |
+|---|---|---|---|
+| ppsfix.2 control | **4** | **3** | ~0.75 |
+| tsicr.1, L1 off | 25 | 0 | — |
+| tsicr.1, L1 on | 9 | 0 | — |
+| **tsicr.1 combined** | **34** | **0** | — |
+
+P(0 deaths in 34 crossings), by assumed per-crossing hazard: 3.4e-21 at the 3/4
+point estimate, 5.8e-11 at half that, and **5.7e-05 even at 0.25, the one-sided
+95 % lower bound** on 3-of-4.  So the combined result clears 95 % by a wide
+margin under every assumption we can justify.
+
+**L1-on alone is 9 crossings**, which is materially stronger than the 42.7-min
+framing (p = 0.061) but still **0.075 at that most-conservative hazard** — short
+of independent significance.  Pooling across L1 states is what carries it, and
+is defensible because L1 only **displaces** the band (~4 µs further out, 1.6×
+wider); it is the same race, not a second fault.  The honest statement is:
+**conclusive pooled, suggestive at L1-on alone.**
+
+Total archived clean time on tsicr.1 is 228.7 min across 8 legs, of which the
+E = −34.5…−21.7 µs leg is an exit-read zone outside the band and contributes no
+crossings — not counted as exposure above.
 
 ## Open question for upstream
 

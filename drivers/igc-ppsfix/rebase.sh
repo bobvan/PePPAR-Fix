@@ -12,7 +12,7 @@ set -euo pipefail
 KREL="${1:-$(uname -r)}"
 SERIES="$(echo "$KREL" | sed -E 's/^([0-9]+\.[0-9]+).*/\1/')"
 PKG_NAME="igc"
-PKG_VER="${SERIES}-ppsfix.rebased"
+PKG_VER="${SERIES}-ppsfix.tsicr.rebased"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="/usr/src/${PKG_NAME}-${PKG_VER}"
 
@@ -53,6 +53,13 @@ sed -e "s/^PACKAGE_NAME=.*/PACKAGE_NAME=\"$PKG_NAME\"/" \
 ( cd "$SRC/src" && patch -p1 --no-backup-if-mismatch < "$HERE/ppsfix.patch" )
 [[ -z "$(ls "$SRC/src"/*.rej 2>/dev/null)" ]] || die "patch rejects — ppsfix needs updating for $SERIES"
 
+# TSICR read-to-clear latch (see ../igc-tsicr-fix/README.md).  Applied AFTER
+# ppsfix because it refactors igc_tsync_interrupt, whose body ppsfix edits.
+TSICR_PATCH="$HERE/../igc-tsicr-fix/0001-igc-re-read-tsicr-until-it-clears.patch"
+[[ -f "$TSICR_PATCH" ]] || die "tsicr patch not found at $TSICR_PATCH"
+( cd "$SRC/src" && patch -p1 --no-backup-if-mismatch < "$TSICR_PATCH" )
+[[ -z "$(ls "$SRC/src"/*.rej 2>/dev/null)" ]] || die "patch rejects — tsicr fix needs updating for $SERIES"
+
 echo "=== 4. verify ppsfix went in, and upstream fixes stayed ==="
 fail=0
 need() { c=$(grep -rc "$1" "$SRC/src" 2>/dev/null | awk -F: '{s+=$2} END{print s+0}')
@@ -61,6 +68,11 @@ need() { c=$(grep -rc "$1" "$SRC/src" 2>/dev/null | awk -F: '{s+=$2} END{print s
 need 'edge_check_delay_us'; need 'edge_check_invert'; need 'igc_sdp_val'
 need 'PPS fix: edge filtering'; need 'PPS fix: force rising edge'; need 'ts0_pin'
 need 'IGC_CTRL_SDP0_VAL'
+# tsicr fix must be present: the loop, the cap, and the split handler
+need 'IGC_TSICR_MAX_PASSES' 2; need 'igc_tsync_handle' 3
+if grep -qE '^\s*while \(tsicr\) \{' "$SRC/src/igc_main.c"; then
+    echo "  ok   TSICR re-read loop present"
+else echo "  FAIL TSICR re-read loop missing"; fail=1; fi
 # PEROUT 1 Hz frequency-mode special case must be GONE
 if grep -q 'ns == 500000000LL' "$SRC/src/igc_ptp.c"; then
     echo "  FAIL PEROUT freq-mode special case still present"; fail=1
