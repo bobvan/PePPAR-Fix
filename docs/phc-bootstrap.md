@@ -296,3 +296,29 @@ Two further hazards in that chain, worth checking on any host that adopts it:
   (`_realtime_to_phc_offset_s`).  `phc2sys` without the matching `-O` writes
   REALTIME — and then the RTC — off by `leap` or `leap+19` seconds.  A
   37-second error that persists across boots and looks like a timezone bug.
+
+### TimeHat handback precondition (BBGresearch, 2026-12-22)
+
+Recorded because it is a **precondition for running peppar-fix on that host**,
+not merely their housekeeping: **`bbg-phc2sys` is stopped AND disabled before
+PePPAR-Fix runs on TimeHat again.**  While it runs, `CLOCK_REALTIME` on TimeHat
+is slaved to the PHC, so every use of that clock in our tree is reading a
+derivative of the oscillator we are steering.
+
+Their service design closes the two hazards above: slave REALTIME only after an
+accepted decision whose second agrees with **NTS, independently of the PHC**;
+declare the PHC timescale (TAI there) and derive `-O` from it, refusing if
+PHC − REALTIME at start is not the declared offset within ~2 s; and set
+`STA_UNSYNC` before any deliberate PHC displacement so the kernel stops writing
+the RTC.  Confirmed live on TimeHat: `CONFIG_RTC_SYSTOHC=y` on `rtc0`, and
+`rtc0` currently equals REALTIME to the second.
+
+**One gap remains, and it is the gate-versus-monitor distinction.**  The NTS
+agreement check gates the *start* of slaving.  The failure they acknowledge — a
+**wrong accepted decision** — happens *after* that gate by definition, and then
+propagates to REALTIME and into the RTC within the kernel's 11-minute window.
+Closing it needs the NTS comparison to run as a **continuous monitor** that can
+re-assert `STA_UNSYNC` and drop phc2sys on divergence, not as a one-shot
+precondition.  Same shape as
+`feedback_health_indicators_watch_the_signal_not_the_procedure`: a check at the
+door does not watch what walks past it later.
