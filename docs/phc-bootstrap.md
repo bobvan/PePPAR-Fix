@@ -313,7 +313,9 @@ PHC − REALTIME at start is not the declared offset within ~2 s; and set
 the RTC.  Confirmed live on TimeHat: `CONFIG_RTC_SYSTOHC=y` on `rtc0`, and
 `rtc0` currently equals REALTIME to the second.
 
-**One gap remains, and it is the gate-versus-monitor distinction.**  The NTS
+**That gap was raised and closed the same day (2026-12-22).**  Recorded as a
+resolved design question, not an open one.  The original observation was the
+gate-versus-monitor distinction:  The NTS
 agreement check gates the *start* of slaving.  The failure they acknowledge — a
 **wrong accepted decision** — happens *after* that gate by definition, and then
 propagates to REALTIME and into the RTC within the kernel's 11-minute window.
@@ -322,3 +324,22 @@ re-assert `STA_UNSYNC` and drop phc2sys on divergence, not as a one-shot
 precondition.  Same shape as
 `feedback_health_indicators_watch_the_signal_not_the_procedure`: a check at the
 door does not watch what walks past it later.
+
+**Closed:** the NTS comparison now runs **continuously**, faster than the
+11-minute RTC write (their NTS arm already exchanges more often than that).  On
+PHC-vs-NTS divergence beyond ~0.25 s it stops phc2sys, sets `STA_UNSYNC`, and
+alarms.
+
+**And it detects only — it never repairs the PHC from NTS.**  That restraint is
+the subtle half of the design and the half most likely to erode later, so it is
+worth stating the reason plainly: **a reference used as a check must not become
+an input, or it stops being a check.**  Repairing the PHC from NTS would fold
+NTS into the disciplined loop, and the next divergence would then be measured
+against a clock NTS had already corrected — a check that cannot fail, which is
+the same thing as no check at all.
+
+We already practice this elsewhere and should keep doing so deliberately:
+`--no-ticc` gates the TICC *servo arm* while **keeping TICC logging on**, exactly
+so the stability metric stays independent of the loop it grades
+(`docs/ticc-vs-extint-do-observer-experiment.md`).  Same principle, different
+instrument.
