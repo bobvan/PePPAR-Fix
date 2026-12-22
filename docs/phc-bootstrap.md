@@ -237,3 +237,62 @@ frequency.
 | 26-31s | Phase step (1-5s) + PPS verify (1s) |
 | ~32s | Servo starts with glide |
 | ~77s | Phase near zero |
+
+## ⚠ Unguarded dependency on CLOCK_REALTIME being roughly right
+
+Found 2026-12-22 while reading BBGresearch's TimeHat boot-clock remediation.
+**Not yet fixed — the guard below is proposed, not applied.**
+
+`phc_bootstrap.py` picks which second a PPS edge belongs to from the wall clock:
+
+```python
+utc_sec    = round(pps_realtime_ns / 1_000_000_000)   # ±0.5 s tolerance
+target_sec = utc_sec + offset_s                        # offset_s = 0 / leap / leap+19
+epoch_offset = phc_rounded_sec - target_sec
+```
+
+That is tolerant of **±0.5 s and no more**.  Three problems:
+
+1. **The tree contradicts itself about this clock.**  `phc_bootstrap.py:631`
+   says *"CLOCK_REALTIME (UTC via NTP) tells us which one"*, while
+   `peppar_fix_engine.py:7613` says *"CLOCK_REALTIME which is freerunning on
+   these hosts (no NTP / PTP / ts2phc)"* — and the engine **stopped** using it
+   for exactly that reason, after ~600 ppb cost it µs-scale error in a 3 s wait.
+   One module requires what the other documents as absent.
+2. **Free-running drift is not the dangerous part.**  600 ppb takes ~9.6 days to
+   reach 0.5 s.  The danger is a host that boots with a dead RTC and no NTP:
+   TimeHat came up on **2026-12-17 when it was 12-22**, i.e. 432 000 s off.
+   `epoch_offset` is then wrong by five days, **silently** — the frequency and
+   phase sanity checks downstream cannot see it, because they validate the
+   PPS measurement, not the second it was assigned to.
+3. **The guard is available and unused.**  `gps_time` is already in scope in the
+   same function (from the obs queue).  The comment says REALTIME was preferred
+   *"avoids stale gps_time from the filter loop"* — freshness, which is the right
+   concern for sub-second alignment and the wrong one for picking a second.
+
+**Proposed fix:** cross-check, don't substitute.  Keep REALTIME for the
+sub-second work and require `|utc_sec − gps_time| ≤ 0.5 s` before trusting
+`target_sec`; refuse to set the PHC if they disagree, naming both values.  A
+stale `gps_time` is still good to many seconds, which is all a second-picker
+needs.
+
+### The phc2sys case makes it circular, not just wrong
+
+BBGresearch now run `phc2sys` on TimeHat slaving **REALTIME ← PHC**, gated on
+bbgld's first accepted correction, with the kernel sync flag set so the
+11-minute RTC write-back runs.  That introduces a third state neither of our
+assumptions covers: REALTIME is no longer free-running *or* NTP-disciplined but
+a **derivative of the clock we are disciplining**.  Using it to decide which
+second a PPS belongs to is then circular — and it fails exactly when the PHC is
+far from truth, which is when bootstrap runs.
+
+Two further hazards in that chain, worth checking on any host that adopts it:
+
+- **A wrong PHC becomes persistent.**  With REALTIME slaved to the PHC and the
+  kernel's 11-minute mode enabled, a bad PHC is written into the RTC and
+  survives the reboot.  Before the battery was fitted every boot was equally
+  wrong; now a wrong clock can be stored in hardware.
+- **The `-O` offset is load-bearing.**  We run PHCs on UTC, GPS **or** TAI
+  (`_realtime_to_phc_offset_s`).  `phc2sys` without the matching `-O` writes
+  REALTIME — and then the RTC — off by `leap` or `leap+19` seconds.  A
+  37-second error that persists across boots and looks like a timezone bug.
