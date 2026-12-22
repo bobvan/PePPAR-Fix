@@ -343,3 +343,63 @@ We already practice this elsewhere and should keep doing so deliberately:
 so the stability metric stays independent of the loop it grades
 (`docs/ticc-vs-extint-do-observer-experiment.md`).  Same principle, different
 instrument.
+
+## ⚠ Our step characterization tests the ACTUATOR, not the loop
+
+Established 2026-12-22 with BBGresearch, who measure PHC steps against an
+external latch (F10N PPS on SDP1 EXTTS) where we only ever measured by readback.
+**Their instrument answers a question ours structurally cannot.**
+
+`tools/adj_setoffset_relative_precision.py` computes:
+
+```python
+residual = phc_delta - offset_ns - elapsed_mono
+```
+
+That asks **"did the actuator apply what I asked?"** — relative to the PHC's own
+prior position, with `CLOCK_MONOTONIC_RAW` as the ruler.  It does **not** ask
+whether the clock landed on the absolute target.  The distinction is invisible
+in our data and load-bearing in practice.
+
+**What each party measured, and why both are right:**
+
+| | question | i226 result |
+|---|---|---|
+| ours (`c3eea72`, MadHat i226) | did the actuator apply the commanded offset? | signed mean **~0 ns** at wait ≥ 1 ms |
+| BBGresearch (TimeHat i226, external latch) | did the clock land on the absolute target? | **5,288–5,520 ns short**, 6 of 6 |
+
+A **near-perfect actuator plus a stale command** produces exactly both numbers.
+The counts are not lost — our signed mean going to ~0 rules out a permanent
+read-add-write loss, which would show as a constant deficit at *every* wait.
+The *target* was computed from a PHC position that had already moved by the time
+the write landed.
+
+**Consequence: our 1 ms post-step sleep cannot fix a staleness error.**  The
+sleep (added in `c3eea72`) is *after* the write; it makes the **readback** see a
+fully propagated offset, which was a real fix for a real readback artifact.  It
+does nothing about an offset that was wrong when commanded.
+
+### The exposure in our own bootstrap — untested
+
+Between computing `phase_error_ns` (`peppar_fix_engine.py:7561`) and calling
+`adj_setoffset`, `_do_bootstrap_phc` executes:
+
+1. `ptp.disable_perout(args.pps_out_channel)` — an ioctl;
+2. `log.info("Disabled PEROUT before PHC step")`;
+3. `log.info("Stepping PHC by %+.0f ns (ADJ_SETOFFSET)", ...)` — with formatting.
+
+If staleness is the mechanism, **the commanded offset is stale by an ioctl plus
+two journal writes**, and a journal write can be far more than the ~1.8 µs
+per-call latency.  We have never measured this, and our relative-residual tool
+is structurally incapable of measuring it.
+
+**The fix, if confirmed, is a pre-bias or a last-possible-moment re-read with
+nothing between the read and the write — not a longer sleep.**  Queued on
+BBGresearch's external-latch rig as a third arm: commanded-to-landed error with
+the command formed (a) immediately before the write, (b) with an ioctl and a log
+call interposed.
+
+**Method note, generalizable:** a relative self-referential measurement validates
+an actuator and is blind to a wrong command.  Ours did exactly what it was built
+to do; the error was in believing it covered more.  See also
+[[feedback_ask_what_the_number_could_not_have_produced]].
