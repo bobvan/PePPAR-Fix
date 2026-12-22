@@ -344,7 +344,65 @@ so the stability metric stays independent of the loop it grades
 (`docs/ticc-vs-extint-do-observer-experiment.md`).  Same principle, different
 instrument.
 
-## ⚠ Our step characterization tests the ACTUATOR, not the loop
+## ❌ RETRACTED: "our tool tests the actuator, theirs tests the loop"
+
+**The section below was wrong and is kept only so the reasoning is auditable.**
+BBGresearch refuted it 2026-12-22 on two counts, both correct:
+
+1. **Their measurement is an actuator measurement too.**  Their truth term is
+   *realized minus asked* — the PHC's move across the step against the F10N
+   latch, with pre-step drift carried forward at the measured rate.  Whether the
+   asked value was right never enters it; carry and decision error are scored
+   separately.  So the two measurements ask the **same** question and genuinely
+   disagree — the discrepancy is real, not an artifact of framing.
+2. **For a RELATIVE step, staleness is nearly free.**  Between computing the
+   phase error and calling `ADJ_SETOFFSET`, the PHC *and* true time both advance;
+   only their **rate difference** accrues.  At 25 ppb, a 10 ms delay costs
+   **0.25 ns**.  A relative offset is added to wherever the clock now is, so a
+   stale read cannot make it land short.
+
+**Therefore the `_do_bootstrap_phc` exposure described below does not exist.**
+The `disable_perout()` ioctl and two `log.info` calls between measuring
+`phase_error_ns` and calling `adj_setoffset` cost rate-error × delay and nothing
+more.  Staleness is load-bearing only on an **absolute** set — i.e. our
+`clock_settime` fallback, which is exactly what `--phc-settime-lag-ns` is for
+(and it defaults to 0, which remains worth fixing).
+
+**My error:** I reasoned about a relative actuator as though it were an absolute
+one.  The giveaway I should have caught is that `residual = phc_delta -
+offset_ns - elapsed_mono` *subtracts the elapsed time*, which is precisely the
+construction that makes staleness cancel.  See
+[[feedback_ask_what_the_number_could_not_have_produced]] — I asked what our
+number could not have produced and got the right answer for the wrong reason.
+
+### The live hypothesis instead: truncation by a PHC access during late application
+
+One mechanism fits **both** datasets exactly: **any access to the PHC within the
+~1 ms late-application window truncates the pending application, costing that
+call its ~1.8 µs.**
+
+| sequence | truncations | predicted loss |
+|---|---|---|
+| probe +1 ms, probe −1 ms, step, immediate read (**theirs**) | each call cut short by the next access | **3L ≈ 5.3 µs** — matches 5,306 median |
+| isolated call, 1 ms sleep, then read (**ours, May**) | nothing arrives inside the window | **~0** — matches −16 ns signed mean |
+
+Note the agreement that makes this more than a story: their per-call **1,769 ns**
+against our wait-0 median **1,777 ns** — the same quantity to 0.5 %.
+
+This differs from "a call landing within 1 ms of the previous one truncates it",
+which predicts only 2L, by also counting **the immediate read** as a truncating
+access.  BBGresearch's arm list discriminates the two directly.
+
+**If it holds, our 1 ms sleep is load-bearing, not cosmetic.**  `c3eea72`
+justified it as making the *readback* see a propagated offset; under this model
+it is also what **protects the step from being truncated**.  Removing it would
+cost a real ~1.8 µs, not merely a misleading readback.  Our engine's ordering is
+safe either way — the `disable_perout` ioctl precedes the step and the sleep
+follows it — which is why their interposed arm should come out null.
+
+---
+
+## (superseded) Our step characterization tests the ACTUATOR, not the loop
 
 Established 2026-12-22 with BBGresearch, who measure PHC steps against an
 external latch (F10N PPS on SDP1 EXTTS) where we only ever measured by readback.
