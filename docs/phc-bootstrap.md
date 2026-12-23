@@ -270,6 +270,15 @@ That is tolerant of **±0.5 s and no more**.  Three problems:
    *"avoids stale gps_time from the filter loop"* — freshness, which is the right
    concern for sub-second alignment and the wrong one for picking a second.
 
+**A second, smaller mitigation found 2026-12-22:** `deploy/peppar-fix.service`
+orders on `network-online.target` **only** — it has **no `After=time-sync.target`
+/ `Wants=time-sync.target`**.  So the engine can start before any clock
+discipline exists, which is exactly when the ±0.5 s assumption fails.  Adding
+that ordering is a one-line change and costs nothing.  It is **not** a substitute
+for the guard below, because it does nothing on a host with no time daemon at
+all (which the engine's own comment says these hosts are), but the two are
+complementary and there is no reason not to have both.
+
 **Proposed fix:** cross-check, don't substitute.  Keep REALTIME for the
 sub-second work and require `|utc_sec − gps_time| ≤ 0.5 s` before trusting
 `target_sec`; refuse to set the PHC if they disagree, naming both values.  A
