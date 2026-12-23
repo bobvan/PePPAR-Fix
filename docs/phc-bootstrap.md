@@ -270,14 +270,30 @@ That is tolerant of **±0.5 s and no more**.  Three problems:
    *"avoids stale gps_time from the filter loop"* — freshness, which is the right
    concern for sub-second alignment and the wrong one for picking a second.
 
-**A second, smaller mitigation found 2026-12-22:** `deploy/peppar-fix.service`
+**⚠ A second mitigation considered and DOWNGRADED — it is a false guard:** `deploy/peppar-fix.service`
 orders on `network-online.target` **only** — it has **no `After=time-sync.target`
 / `Wants=time-sync.target`**.  So the engine can start before any clock
-discipline exists, which is exactly when the ±0.5 s assumption fails.  Adding
-that ordering is a one-line change and costs nothing.  It is **not** a substitute
-for the guard below, because it does nothing on a host with no time daemon at
-all (which the engine's own comment says these hosts are), but the two are
-complementary and there is no reason not to have both.
+discipline exists, which is exactly when the ±0.5 s assumption fails.  Adding that ordering looks like a
+one-line fix.  **It is worse than useless on its own, and BBGresearch corrected
+me on this the same day.**
+
+`time-sync.target` is **passive**.  It delays a unit only if something on the
+host pulls in a *wait* service that holds the target until the clock is actually
+synced — `chrony-wait.service`, Debian's `ntpsec-wait` (if installed), or
+`systemd-time-wait-sync.service`.  With none of those present the target is
+reached immediately and the line orders against nothing.
+
+**That makes it a false guard, which is the failure class we keep warning others
+about.**  The line would survive code review looking like a fix, and would stop
+anyone from looking further, while doing nothing.  Measured on TimeHat
+2026-12-20: `timesyncd` **enabled but inactive**, `NTPSynchronized: no`, no
+`chronyd` or `ntpd` — so on that host, as configured then, the line would have
+been a pure no-op.
+
+**If it is added at all it must name a concrete wait service** (`After=` the
+specific `chrony-wait.service` / `systemd-time-wait-sync.service`) **and the
+deploy procedure must verify that service is installed and enabled.**  Otherwise
+skip it and implement the guard, which needs no host cooperation at all.
 
 **Proposed fix:** cross-check, don't substitute.  Keep REALTIME for the
 sub-second work and require `|utc_sec − gps_time| ≤ 0.5 s` before trusting
