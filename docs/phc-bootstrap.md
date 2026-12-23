@@ -295,6 +295,26 @@ specific `chrony-wait.service` / `systemd-time-wait-sync.service`) **and the
 deploy procedure must verify that service is installed and enabled.**  Otherwise
 skip it and implement the guard, which needs no host cooperation at all.
 
+### How long a power-off breaks the ±0.5 s assumption: about 3 hours
+
+BBGresearch measured TimeHat's RTC at **−44 ppm warm** (MadHat −38).  That is the
+*powered* rate and the off-state rate is unknown — but taken as indicative:
+
+| power-off | RTC error at −44 ppm |
+|---|---|
+| 1 hour | 0.16 s |
+| **3.2 hours** | **0.50 s — our tolerance exhausted** |
+| overnight (12 h) | **1.90 s — 4× tolerance** |
+| long weekend | 11.4 s |
+| 3 weeks | 80 s |
+
+**So any host powered off overnight boots with several times our tolerance of RTC
+error, and `phc_bootstrap` picks the wrong second if it runs before the host's
+time daemon has corrected `CLOCK_REALTIME`.**  This is no longer a hypothetical
+about dead batteries — it is the ordinary consequence of a normal power-off at a
+normal RTC rate.  TimeHat booting on 12-17 when it was 12-22 was the extreme
+version of a failure that starts at ~3 hours.
+
 **Proposed fix:** cross-check, don't substitute.  Keep REALTIME for the
 sub-second work and require `|utc_sec − gps_time| ≤ 0.5 s` before trusting
 `target_sec`; refuse to set the PHC if they disagree, naming both values.  A
