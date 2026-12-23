@@ -952,6 +952,38 @@ from serial port Y, we log `time.monotonic()`.  These monotonic
 timestamps are the **sole** basis for correlating events across
 streams.
 
+#### How much the slew actually is, measured — and when it matters
+
+BBGresearch measured `CLOCK_MONOTONIC` against `CLOCK_MONOTONIC_RAW` on their
+hosts 2026-12-22: **43 s of divergence after 41 days of uptime** on one host
+(**12.1 ppm** sustained) and 0.4 s on TimeHat (~4.6 ppm).  So this is not a
+rounding concern — it is a standing frequency correction large enough to be
+visible in logs.
+
+**The rule that bounds it:** a slewed ruler is harmless when it **scales a small
+quantity** or spans a **short window**, and dangerous when it is **compared
+against an independent timescale over a long one**.
+
+| use | cost at 12 ppm |
+|---|---|
+| `dt` multiplying a small frequency (coast / holdover phase prediction) | 100 ppb × 12 ppm = **0.0012 ppb** — second order |
+| frequency derived as phase ÷ `dt` | relative 12 ppm on a 100 ppb estimate = **0.0012 ppb** |
+| correlation window over ~1 s (qErr ↔ TICC at ~0.95 s) | **12 µs** — inside any sane acceptance window |
+| **long-span monotonic compared against GPS elapsed** | **43 ms per hour** — the one that bites |
+
+Our 263 `time.monotonic()` uses are overwhelmingly the first three, and a check
+2026-12-22 found no monotonic delta serving as a frequency denominator in
+`noise_estimator.py` or `adaptive_scheduler.py`.  **Treat that as reassuring, not
+as cleared:** a targeted audit for long-span monotonic-vs-GPS comparisons is
+still owed, and it is cheap because the dangerous pattern is narrow and
+greppable.
+
+**It also applies to things that look like infrastructure, not measurement.**
+systemd journal timestamps, `uptime` and `/proc/uptime` all ride `MONOTONIC`.
+BBGresearch's own unit-ordering verification was caught by this — on a 41-day
+host there is a 43 s offset sitting silently between a journal stamp and a
+RAW-anchored log, and both look authoritative.
+
 #### `CLOCK_MONOTONIC` is monotonic, but its RATE is not yours
 
 Worth stating because the section above reads as a stronger guarantee than
