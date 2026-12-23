@@ -345,8 +345,15 @@ Two further hazards in that chain, worth checking on any host that adopts it:
 ### TimeHat handback precondition (BBGresearch, 2026-12-22)
 
 Recorded because it is a **precondition for running peppar-fix on that host**,
-not merely their housekeeping: **`bbg-phc2sys` is stopped AND disabled before
-PePPAR-Fix runs on TimeHat again.**  While it runs, `CLOCK_REALTIME` on TimeHat
+not merely their housekeeping: **nothing may be slaving `CLOCK_REALTIME` to the
+PHC when PePPAR-Fix runs on TimeHat.**  As of 2026-12-22 the unit that does so is
+`bbg-phc2sys`, which must be **stopped AND disabled**.
+
+*State the invariant, not the unit name.*  The unit belongs to another hive and
+they rename as their design clarifies — their "frequency witness" became the
+"crystal model" and `bbg-rtcwitness` becomes `bbg-rtcreader` (2026-12-23).  A
+precondition written against a name we don't control silently stops matching;
+one written against the behavior keeps working.  While it runs, `CLOCK_REALTIME` on TimeHat
 is slaved to the PHC, so every use of that clock in our tree is reading a
 derivative of the oscillator we are steering.
 
