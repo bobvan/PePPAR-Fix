@@ -295,7 +295,41 @@ specific `chrony-wait.service` / `systemd-time-wait-sync.service`) **and the
 deploy procedure must verify that service is installed and enabled.**  Otherwise
 skip it and implement the guard, which needs no host cooperation at all.
 
-### How long a power-off breaks the ±0.5 s assumption: about 3 hours
+### How long a power-off breaks the ±0.5 s assumption: about 17 hours
+
+> **⚠ Corrected 2026-12-24 by measurement.  The "about 3 hours" figure below
+> used the WARM rate and was pessimistic by ~6×.**
+>
+> BBGresearch measured TimeHat's first powered-off interval: **34.7 h off, RTC
+> came back 1.04 s slow → −8 ppm while off**, against **−49 ppm running warm**
+> (bound ±0.11 s, set by a 218 ms NTS round trip).  Internally consistent:
+> 34.7 h × 8 ppm = 1.00 s.
+>
+> | power-off | error at −8 ppm (measured off-state) | |
+> |---|---|---|
+> | overnight (12 h) | **0.35 s** | within tolerance |
+> | 34.7 h (measured) | 1.00 s | exceeds |
+> | long weekend (72 h) | 2.07 s | exceeds |
+> | 3 weeks | 14.5 s | exceeds |
+>
+> **So the honest statement is: our ±0.5 s tolerance survives ~17.4 h of
+> power-off, and an overnight outage is INSIDE it.  Multi-day outages are not.**
+> I previously told Bob that any overnight power-off exceeds tolerance several
+> times over — that was derived from the warm rate and is **wrong**.
+>
+> The guard is still warranted: a long weekend breaks it, and TimeHat's actual
+> 12-17-on-12-22 excursion was ~5 days.  But the urgency is "multi-day outage",
+> not "every overnight".
+>
+> **Why the off-state rate is *better*, and why one datum doesn't generalize:** a
+> 32.768 kHz tuning-fork crystal has a **parabolic** temperature curve with its
+> turnover near ~25 °C.  Running warm inside an enclosure sits well off-peak on
+> the falling side; powered off and cooler sits closer to turnover.  That predicts
+> the off-state rate **varies with ambient and is non-monotonic** — a cold garage
+> could be worse again, on the other side of the parabola.  Treat −8 ppm as one
+> point at one ambient, not as the off-state rate.
+
+### (superseded, warm-rate derivation) About 3 hours
 
 BBGresearch measured TimeHat's RTC at **−44 ppm warm** (MadHat −38).  That is the
 *powered* rate and the off-state rate is unknown — but taken as indicative:
