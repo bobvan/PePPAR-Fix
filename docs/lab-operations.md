@@ -226,7 +226,8 @@ Do NOT use rsync or scp for code updates — it creates inconsistency.
 Before starting a long run:
 - [ ] `ps aux | grep peppar` — no stale processes
 - [ ] Serial port exists and is accessible
-- [ ] PTP device exists: `ls /dev/ptp*`
+- [ ] PTP device exists: `ls /dev/ptp*` — **⚠ NOT sufficient, see below**
+- [ ] PTP device **answers**: `sudo phc_ctl /dev/ptp0 get` (existence is a false green)
 - [ ] TICC device exists (if using): `ls /dev/ticc*`
 - [ ] ntrip.conf present
 - [ ] data/ directory exists
@@ -420,3 +421,42 @@ If the frequency remains >1000 ppb, the crystal may be defective.
 
 11. **Health monitoring dashboard**: watch all hosts via PTP or
     peppar-fix status endpoint. Detect stuck servos, lost PPS, etc.
+
+
+## ⚠ Our PTP preflight passes on a dead card
+
+Found 2026-12-24, prompted by BBGresearch's `igc_rd32` detail (below).
+`scripts/provision_lab_host.sh` checks the PTP device like this:
+
+```sh
+if [ ! -e "$PTP" ]; then warn "PTP $PTP MISSING"
+elif [ -r "$PTP" ] && [ -w "$PTP" ]; then ok "PTP $PTP present + user-accessible (rw)"
+```
+
+**Existence and permissions only — it never reads the clock.**  When igc detaches a
+card (`netif_device_detach`) it does **not** unregister the PTP chardev; that only
+happens in `igc_remove`.  So on a detached i226 **`/dev/ptp0` still exists and is
+still rw**, and our preflight prints *"present + user-accessible (rw)"* and
+passes, on a NIC that is gone.  The checklist step `ls /dev/ptp*` has the same
+flaw.
+
+**Why existence can't work, from BBGresearch's mechanism note:** the kernel's
+`PCIe link lost, device now detached` line is `igc_rd32`'s reaction to a register
+read returning **all ones**.  So it timestamps **the first failed read, not the
+loss** — and **an idle card logs nothing at all**.  Two consequences:
+
+1. **A log-watching detector is only as fast as whatever reads the card.**  Our
+   engine reads the PHC at servo cadence, so ~1 s; an idle host, indefinitely.
+2. **A preflight that greps dmesg finds nothing on an idle dead card.**  The check
+   must *read the card*, not inspect logs or inodes.
+
+**Proposed fix (not applied):** replace the `-r`/`-w` test with an actual read —
+`phc_ctl <dev> get`, or a `clock_gettime` on the PHC clkid — and treat an error or
+an all-ones result as a failure.  **Regression risk to weigh first:** reading may
+need privileges the script doesn't have on some hosts, which would turn a passing
+preflight into a failing one on working hardware.  So the read wants a
+can't-read-≠-dead distinction before it goes in.
+
+Related: the same false-green shape as `LnkSta` reporting a trained link on a
+detached card (`docs/igc-kernel-patches.md`), which BBGresearch have now written
+into their requirements as "the command state decides".
