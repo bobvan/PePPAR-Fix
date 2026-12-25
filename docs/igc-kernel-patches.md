@@ -194,6 +194,42 @@ that runs PHC discipline + ptp4l.
 >   real one, with the ASPM condition, before it runs on TimeHat — **confirm
 >   both at that point** rather than carrying today's reading forward.
 >
+> ## 2026-12-24 — PCIe link lost 47 s after boot, and `LnkSta` lied about it
+>
+> Reported by BBGresearch on TimeHat, running **our** igc build, after Bob moved
+> the host to a temporary site.  Booted 23:14:31Z; **47 s later** the kernel
+> logged `igc 0001:01:00.0 eth1: PCIe link lost, device now detached`.  The WARN
+> came from `igc_rd32`, called from `igc_ptp_gettimex64_i225` — i.e. **a PHC read
+> hit the dead card**, which is how the driver noticed.
+>
+> **`lspci` showed `Mem- BusMaster-` — but `LnkSta` still read 5GT/s x1.**
+>
+> **⚠ That makes `LnkSta` a false green.**  We read `LnkCtl`/`LnkSta` for our ASPM
+> checks, and this event shows the link-status word can keep reporting a trained
+> link **after the device has been detached and its memory decode cleared**.  Any
+> health check of ours that concludes "the link is fine" from `LnkSta` would have
+> passed while the NIC was gone.  The honest liveness indicators here were
+> **`Mem-`/`BusMaster-`**, and the driver's own detach.
+>
+> **Recovery, no reboot required:** PCI **remove + rescan of that one device**.
+> igc re-probed, the PHC came back as `ptp0`, `Mem+ BusMaster+`, `l1_aspm=1`.
+> Worth having beside the TSICR recovery — both restore an i226 without the
+> reboot that has been our habit, and both preserve state a reboot destroys.
+>
+> **Cause unknown, and the prior is mechanical.**  It happened immediately after a
+> physical move, so a disturbed PCIe ribbon or latch sits alongside ASPM L1 as a
+> suspect; not seen again in the first 15 min after recovery.  **This is the fifth
+> confound of this campaign**, after the ~44 min MTBF (a power supply), eth1's
+> 40-day dead RX, ASPM, and host memory pressure — and it fits this document's own
+> method note exactly: **on this host, "the NIC stopped" has so far never been the
+> NIC.**  Weigh it accordingly before it is counted as driver evidence.
+>
+> **Untested on our side:** our PHC paths wrap ioctls in `OSError` handlers in many
+> places, so the engine will not crash outright on a detached card — but whether
+> it *detects* the condition and *recovers*, versus logging and continuing against
+> a dead clock, has never been exercised.  A detached-PHC arm is worth adding to
+> our own fault-injection list.
+>
 > ## 🧹 Our userspace still defends against v1's `-EBUSY`, which no driver returns
 >
 > Found 2026-12-22 while auditing PHC access patterns.  `ptp_device.write_freq`
